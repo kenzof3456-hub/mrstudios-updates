@@ -15,7 +15,7 @@ Esa automatización **puede violar los [términos de servicio de Aternos](https:
 ### Requisitos
 
 - Node.js 20 o superior
-- Chromium en el `PATH` como `chromium` (el cliente no oficial lo lanza con Puppeteer)
+- Chromium/Chrome (el cliente no oficial lo lanza con Puppeteer)
 - Una aplicación/bot de Discord
 - Una cuenta de Aternos con al menos un servidor
 
@@ -27,6 +27,12 @@ sudo apt-get install -y chromium
 ```
 
 Si el binario se llama `chromium-browser` o `google-chrome`, el bot lo detecta y lo expone como `chromium` (o define `CHROMIUM_PATH`).
+
+En Windows, instala Chrome y en `.env` pon la ruta a `chrome.exe` (sin symlink; en Windows falla con EPERM):
+
+```
+CHROMIUM_PATH=C:\Program Files\Google\Chrome\Application\chrome.exe
+```
 
 ### Crear el bot en Discord
 
