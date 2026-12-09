@@ -70,6 +70,8 @@ No subas `.env` ni `aternos-cookies.json` (el cliente no oficial guarda la sesi�
 npm start
 ```
 
+En Windows, haz doble clic en `start.bat` (si falla, la ventana se queda abierta).
+
 Cuando el bot esté en línea, en Discord usa:
 
 - `/start` — enciende el servidor (espera a que Aternos lo deje en marcha, hasta ~3 minutos)
