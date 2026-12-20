@@ -73,7 +73,13 @@ assert.strictEqual(
 const app = fs.readFileSync(path.join(__dirname, "..", "renderer", "app.js"), "utf8");
 const html = fs.readFileSync(path.join(__dirname, "..", "renderer", "index.html"), "utf8");
 const listen = fs.readFileSync(path.join(__dirname, "..", "renderer", "listen.js"), "utf8");
-assert.match(app, /EAR_RESUME_MS = 400/);
+assert.match(app, /EAR_RESUME_MS = 800/);
+assert.match(app, /listener.pause/);
+assert.match(app, /Te oí:/);
+assert.match(listen, /Te oí:/);
+assert.match(listen, /deviceId: \{ exact: id \}/);
+assert.match(listen, /captureLoop/);
+assert.doesNotMatch(listen, /if \(st.hasLlm && window.MediaRecorder\)/);
 assert.match(app, /__jarvisMuteEar/);
 assert.match(app, /needWake/);
 assert.match(html, /Micrófono/);
@@ -131,6 +137,48 @@ assert.match(listen, /__jarvisMicId/);
   });
   assert.match(low.reply, /repetir/);
   assert.strictEqual(low.searched, false);
+
+  who.language = "es";
+  const babble = await handleTurn({
+    text: "the the the a",
+    history: [],
+    profile: who,
+    llm: boom,
+    memory,
+  });
+  assert.strictEqual(babble.intent, "repeat");
+  assert.strictEqual(babble.language, "es");
+  assert.strictEqual(who.language, "es");
+  assert.match(babble.reply, /¿puedes repetir\?/);
+
+  const how = await handleTurn({
+    text: "cómo estás",
+    history: [],
+    profile: who,
+    llm: { apiKey: "" },
+    memory,
+  });
+  assert.strictEqual(how.searched, false);
+  assert.match(how.reply, /Señor/);
+
+  const doing = await handleTurn({
+    text: "qué haces",
+    history: [],
+    profile: who,
+    llm: { apiKey: "" },
+    memory,
+  });
+  assert.strictEqual(doing.searched, false);
+
+  const unsure = await handleTurn({
+    text: "asdf qwer",
+    history: [],
+    profile: who,
+    llm: { apiKey: "" },
+    memory,
+  });
+  assert.strictEqual(unsure.searched, false);
+  assert.match(unsure.reply, /charlar|otra vez|Señor/);
 
   const chatty = {
     apiKey: "test",

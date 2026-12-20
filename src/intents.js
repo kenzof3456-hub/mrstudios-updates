@@ -82,6 +82,8 @@ function isJunkStt(raw) {
   ]);
   if (tokens.length <= 3 && tokens.every((tok) => filler.has(tok) || tok.length === 1)) return true;
   if (letters.length < 4 && tokens.length === 1) return true;
+  const englishBabble = new Set(["the", "a", "an", "and", "to", "of", "in", "on", "it", "is", "i", "you"]);
+  if (tokens.length >= 3 && tokens.every((tok) => englishBabble.has(tok) || tok.length === 1)) return true;
   return false;
 }
 

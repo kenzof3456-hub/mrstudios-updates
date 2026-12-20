@@ -96,6 +96,8 @@ assert.match(app, /PENSANDO/);
 assert.doesNotMatch(app, /sendBtn\.disabled = true/);
 assert.match(main, /jarvis:transcribe/);
 assert.match(main, /uncaughtException/);
-assert.match(fs.readFileSync(path.join(root, "renderer", "listen.js"), "utf8"), /whisperLoop|transcribeBlob/);
+assert.match(fs.readFileSync(path.join(root, "renderer", "listen.js"), "utf8"), /captureLoop|transcribeBlob/);
+assert.match(fs.readFileSync(path.join(root, "src", "stt.js"), "utf8"), /windowsTranscribeFile/);
+assert.match(fs.readFileSync(path.join(root, "src", "route.js"), "utf8"), /qué haces|que haces/);
 
 console.log("mustship ok");

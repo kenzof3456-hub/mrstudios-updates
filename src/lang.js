@@ -32,8 +32,8 @@ const LOCALES = {
 };
 
 const LEX = {
-  en: "the and you what is are this that have for with please open close remember forget time who how why can will just about from they your",
-  es: "que los las una por para con una este esta abre cierra recuerda olvida hora quien como estas estoy tambien pero porque",
+  en: "the and you what is are this that have for with please open close remember forget time who how why can will just about from they your where when does did was were",
+  es: "que los las una por para con una este esta abre cierra recuerda olvida hora quien como estas estoy tambien pero porque haces hago estas buenos dias tardes noches",
   pt: "nao uma para voce com esta isso obrigado abrir fechar hora quem como",
   fr: "est une des les pas vous avec pour merci ouvre ferme heure qui comment",
   de: "und nicht ich das die der ist bitte öffnen schließen uhr wer wie",
@@ -80,7 +80,28 @@ function detectLanguage(text, fallback = "es") {
     }
   }
   if (bestN < 2) return fallback || "es";
+  const enFiller = new Set(["the", "a", "an", "and", "to", "of", "in", "on", "it", "is", "i", "you"]);
+  if (best === "en" && tokens.length && tokens.every((w) => enFiller.has(w))) return fallback || "es";
+  if (best === "en" && scores.en < 4 && scores.es >= 2) return "es";
+  if (best === "en" && scores.en < 4 && (fallback || "es") === "es") return "es";
   return best;
+}
+
+function isClearUtterance(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  const greet = nrm(raw).replace(/[.!?]+$/g, "").trim();
+  if (/^(jarvis\s+)?(hello|hi|hola)(\s+jarvis)?$/.test(greet)) return true;
+  if (/[áéíóúñ¿¡]/i.test(raw)) return true;
+  const tokens = nrm(raw)
+    .split(/[^a-z]+/)
+    .filter((w) => w.length > 1);
+  if (tokens.length < 2 && raw.length < 8) return false;
+  let hits = 0;
+  for (const w of tokens) {
+    if (SETS.es.has(w) || SETS.en.has(w)) hits += 1;
+  }
+  return hits >= 1 || tokens.length >= 3;
 }
 
 function localeFor(code) {
@@ -127,6 +148,7 @@ function tx(lang, es, en) {
 
 module.exports = {
   detectLanguage,
+  isClearUtterance,
   localeFor,
   languageName,
   voiceLangMatches,

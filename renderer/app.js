@@ -38,7 +38,9 @@ let skipEarToggle = 0;
 let turnBusy = false;
 let needWake = true;
 let unmuteTimer = 0;
-const EAR_RESUME_MS = 400;
+const EAR_RESUME_MS = 800;
+let toldNoKey = false;
+let lastEarSpeak = 0;
 const sendQueue = [];
 
 function showAttach(info) {
@@ -123,13 +125,23 @@ function setThinking(on) {
 function muteEar() {
   window.__jarvisMuteEar = true;
   clearTimeout(unmuteTimer);
+  if (listener && listener.pause) listener.pause();
 }
 
 function scheduleUnmute() {
   clearTimeout(unmuteTimer);
   unmuteTimer = setTimeout(() => {
     window.__jarvisMuteEar = false;
+    if (listener && listener.resume) listener.resume();
   }, EAR_RESUME_MS);
+}
+
+async function speakEarIssue(line) {
+  const now = Date.now();
+  if (now - lastEarSpeak < 4000) return;
+  lastEarSpeak = now;
+  addMsg("jarvis", line);
+  await talk(line);
 }
 
 async function talk(text, opts) {
@@ -255,7 +267,12 @@ async function sayRepeat() {
 async function onHeard(finalText, meta) {
   if (speaking || window.__jarvisMuteEar) return;
   const heard = String(finalText || "").trim();
-  if (!heard) return;
+  if (!heard) {
+    if (meta && meta.empty) await speakEarIssue("No te entendí, Señor. ¿Puedes repetir?");
+    return;
+  }
+  const live = document.getElementById("live-words");
+  if (live) live.textContent = "Te oí: " + heard;
   const low = Boolean(meta && meta.low);
   let echo = false;
   let junk = false;
@@ -331,11 +348,23 @@ function onListenError(err) {
       "Windows bloqueó el micrófono",
       "Configuración → Privacidad y seguridad → Micrófono → permitir apps de escritorio. Luego Reintentar."
     );
+    speakEarIssue("No pude oír: Windows bloqueó el micrófono, Señor.").catch(() => {});
+  } else if (why === "sin-audio" || why === "no-audio") {
+    showMicHint(
+      "No llega audio",
+      "El micrófono no está mandando sonido. Elige otro en Micrófono y pulsa Reintentar."
+    );
+    speakEarIssue("No llega audio del micrófono, Señor.").catch(() => {});
+  } else if (why === "sin-clave" || why === "no-key") {
+    speakEarIssue("Sin clave OpenAI uso el oído de Windows, Señor. Si no te oigo, revisa el micrófono.").catch(
+      () => {}
+    );
   } else if (why !== "no-speech") {
     showMicHint(
       "Jarvis no está oyendo",
       "Fallo del oído: " + why + ". Pulsa Reintentar. Mientras tanto, escribe."
     );
+    speakEarIssue("No pude oír, Señor. " + why + ".").catch(() => {});
   }
 }
 
@@ -395,9 +424,15 @@ async function enableEar() {
         onFinal: onHeard,
         onPartial: (t, done) => {
           const el = document.getElementById("live-words");
-          if (el) el.textContent = done && t ? "te oí: " + t : t || el.textContent;
+          if (el) el.textContent = done && t ? "Te oí: " + t : t || el.textContent;
         },
         onError: onListenError,
+        onStatus: (line) => {
+          if (!toldNoKey && line) {
+            toldNoKey = true;
+            speakEarIssue(line).catch(() => {});
+          }
+        },
       });
     }
     if (!(await armMic())) {
@@ -525,9 +560,15 @@ async function boot() {
     onFinal: onHeard,
     onPartial: (t, done) => {
       const el = document.getElementById("live-words");
-      if (el) el.textContent = done && t ? "te oí: " + t : t || "";
+      if (el) el.textContent = done && t ? "Te oí: " + t : t || "";
     },
     onError: onListenError,
+    onStatus: (line) => {
+      if (!toldNoKey && line) {
+        toldNoKey = true;
+        speakEarIssue(line).catch(() => {});
+      }
+    },
   });
 }
 

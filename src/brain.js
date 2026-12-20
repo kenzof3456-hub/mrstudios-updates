@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { detectIntent, looksLikeHello, isJunkStt } = require("./intents");
+const { judgeTurn, looksLikeNonsense, chatFallback } = require("./route");
 const { describeProfile, address } = require("./profile");
 const { formatNow } = require("./time");
 const { openApp, closeApp } = require("./windows-apps");
@@ -11,7 +12,7 @@ const { say, aside } = require("./voice");
 const { parseWake } = require("./wake");
 const { pickWakeLine, capSpoken, isStatusDump, bootLine } = require("./spoken");
 const { resolveVoice, catalog, formatVoiceLine } = require("./voices");
-const { detectLanguage, languageName, localeFor, tx } = require("./lang");
+const { detectLanguage, isClearUtterance, languageName, localeFor, tx } = require("./lang");
 const {
   isPiracy,
   pirateReply,
@@ -177,16 +178,25 @@ async function handleTurnBody({
     };
   }
 
-  const lang = detectLanguage(work || text, profile.language || "es");
-  if (typeof setLanguage === "function") setLanguage(lang);
-  if (profile) profile.language = lang;
+  const held = (profile && profile.language) || "es";
+  const spoken = work || text;
+  const confirmWord = /^(si|sí|no|yes)$/i.test(String(spoken || "").trim());
+  const junk =
+    Boolean(lowConfidence) ||
+    (!confirmWord && (isJunkStt(spoken) || looksLikeNonsense(spoken)));
+  let lang = held;
+  if (!junk && isClearUtterance(spoken)) {
+    lang = detectLanguage(spoken, held);
+    if (typeof setLanguage === "function") setLanguage(lang);
+    if (profile) profile.language = lang;
+  }
 
-  if (lowConfidence) {
+  if (junk) {
     return {
-      reply: tx(lang, "¿puedes repetir?", "Could you repeat that?"),
+      reply: "¿puedes repetir?",
       intent: "repeat",
       searched: false,
-      language: lang,
+      language: "es",
     };
   }
 
@@ -244,12 +254,12 @@ async function handleTurnBody({
     };
   }
 
-  if (isJunkStt(work || text) && (intent.type === "question" || intent.type === "empty")) {
+  if ((isJunkStt(work || text) || looksLikeNonsense(work || text)) && (intent.type === "question" || intent.type === "empty")) {
     return {
-      reply: tx(lang, "¿puedes repetir?", "Could you repeat that?"),
+      reply: "¿puedes repetir?",
       intent: "repeat",
       searched: false,
-      language: lang,
+      language: "es",
     };
   }
 
@@ -286,6 +296,17 @@ async function handleTurnBody({
   }
 
   intent = await maybePlan(llm, intent, work, { profile, memory, lang, history });
+
+  const judged = judgeTurn(work);
+  if (intent.type === "question") {
+    if (judged.kind === "chat" || judged.kind === "unsure" || judged.kind === "junk") {
+      intent = { ...intent, type: "question", query: intent.query || work, need_web: false, chatKind: judged.kind };
+    } else if (judged.kind === "help" && judged.need_web) {
+      intent = { ...intent, type: "question", query: intent.query || work, need_web: true, chatKind: "help" };
+    } else if (intent.need_web !== true) {
+      intent = { ...intent, need_web: false, chatKind: judged.kind };
+    }
+  }
 
   if (intent.type === "do_last") {
     const did = await executeLast(craftDir, lang);
@@ -673,19 +694,12 @@ async function handleTurnBody({
   }
 
   const q = intent.query || work;
-  const useWeb = hasThinker(llm) ? intent.need_web === true : intent.need_web !== false;
+  const useWeb = intent.need_web === true;
   const results = useWeb ? await searchWeb(q) : [];
   const memBits = aside(memory, q, lang);
   const fallback = useWeb
     ? say(formatSearchAnswer(q, results, lang), memBits)
-    : say(
-        memBits ||
-          tx(
-            lang,
-            "Sigo aquí, Señor. Dime más o escribe con calma.",
-            "I'm here, Señor. Say more, or type it."
-          )
-      );
+    : say(memBits || chatFallback(intent.chatKind || "chat", lang, address(profile)));
 
   const llmText = await think(llm, {
     timeout: 12000,

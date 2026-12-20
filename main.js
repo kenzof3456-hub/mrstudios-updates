@@ -17,7 +17,7 @@ const { JARVIS_TTS } = require("./src/jarvis-voice");
 const { catalog, defaultVoiceChoice } = require("./src/voices");
 const { localeFor, ttsVoiceFor } = require("./src/lang");
 
-const { whisperTranscribe, windowsDictation } = require("./src/stt");
+const { whisperTranscribe, windowsDictation, windowsTranscribeFile } = require("./src/stt");
 const { withTimeout } = require("./src/timeout");
 
 process.on("uncaughtException", (err) => {
@@ -292,17 +292,39 @@ app.whenReady().then(() => {
 
   ipcMain.handle("jarvis:transcribe", async (_e, payload) => {
     try {
-      return await withTimeout(
-        whisperTranscribe({
-          apiKey: llm.apiKey,
-          baseUrl: llm.baseUrl,
-          audio: payload && payload.audio,
-          mime: payload && payload.mime,
-          language: (payload && payload.language) || "es",
-        }),
-        12000,
-        { ok: false, reason: "timeout" }
-      );
+      const audio = payload && payload.audio;
+      if (!audio) return { ok: false, reason: "no-audio" };
+      const language = (payload && payload.language) || profile.locale || profile.language || "es";
+      if (llm.apiKey) {
+        const whispered = await withTimeout(
+          whisperTranscribe({
+            apiKey: llm.apiKey,
+            baseUrl: llm.baseUrl,
+            audio,
+            mime: payload && payload.mime,
+            language,
+          }),
+          12000,
+          { ok: false, reason: "timeout" }
+        );
+        if (whispered && whispered.ok && whispered.text) return whispered;
+      }
+      if (isWindows) {
+        const buf = Buffer.from(String(audio), "base64");
+        if (!buf.length) return { ok: false, reason: "no-audio" };
+        const wavPath = path.join(userData, "last-stt.wav");
+        fs.writeFileSync(wavPath, buf);
+        const local = await withTimeout(
+          windowsTranscribeFile(wavPath, language),
+          14000,
+          { ok: false, reason: "timeout" }
+        );
+        if (local && local.ok && local.text) return local;
+        return local && local.reason
+          ? local
+          : { ok: false, reason: llm.apiKey ? "empty" : "no-key" };
+      }
+      return { ok: false, reason: llm.apiKey ? "empty" : "no-key" };
     } catch (err) {
       return { ok: false, reason: err.message || "transcribe" };
     }
@@ -310,7 +332,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle("jarvis:windows-listen", async (_e, seconds) => {
     try {
-      return await windowsDictation(seconds || 8);
+      return await windowsDictation(seconds || 8, profile.locale || profile.language || "es");
     } catch (err) {
       return { ok: false, reason: err.message || "windows-stt" };
     }

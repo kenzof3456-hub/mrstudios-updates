@@ -96,29 +96,21 @@ function whisperTranscribe({ apiKey, baseUrl, audio, mime, filename, language })
   });
 }
 
-function windowsDictation(seconds = 8) {
+function spanishFirstCultures(language) {
+  const want = String(language || "es");
+  if (/^en/i.test(want)) return ["en-US", "en-GB", "es-MX", "es-ES"];
+  return ["es-MX", "es-ES", "es-US", "en-US"];
+}
+
+function runWindowsSpeech(script, timeoutMs) {
   if (process.platform !== "win32") {
     return Promise.resolve({ ok: false, reason: "not-windows" });
   }
-  const wait = Math.max(3, Math.min(20, Number(seconds) || 8));
-  const script = `
-Add-Type -AssemblyName System.Speech
-$eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine
-foreach ($c in @('es-MX','es-ES','en-US')) {
-  try { $eng.SetInputToDefaultAudioDevice(); break } catch {}
-}
-try { $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)) } catch {}
-foreach ($c in @('es-MX','es-ES')) {
-  try { $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine ([Globalization.CultureInfo]::GetCultureInfo($c)); $eng.SetInputToDefaultAudioDevice(); $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); break } catch {}
-}
-$r = $eng.Recognize([TimeSpan]::FromSeconds(${wait}))
-if ($r -and $r.Text) { $r.Text } else { '' }
-`;
   return new Promise((resolve) => {
     execFile(
       "powershell.exe",
       ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-      { windowsHide: true, timeout: (wait + 8) * 1000 },
+      { windowsHide: true, timeout: timeoutMs },
       (err, stdout) => {
         if (err) {
           resolve({ ok: false, reason: err.message });
@@ -131,4 +123,75 @@ if ($r -and $r.Text) { $r.Text } else { '' }
   });
 }
 
-module.exports = { whisperTranscribe, windowsDictation, whisperLow, whisperConfidence };
+function windowsDictation(seconds = 8, language = "es") {
+  const wait = Math.max(3, Math.min(20, Number(seconds) || 8));
+  const cultures = spanishFirstCultures(language)
+    .map((c) => `'${c}'`)
+    .join(",");
+  const script = `
+Add-Type -AssemblyName System.Speech
+$eng = $null
+foreach ($c in @(${cultures})) {
+  try {
+    $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine ([Globalization.CultureInfo]::GetCultureInfo($c))
+    $eng.SetInputToDefaultAudioDevice()
+    $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+    break
+  } catch { $eng = $null }
+}
+if (-not $eng) {
+  try {
+    $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+    $eng.SetInputToDefaultAudioDevice()
+    $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+  } catch { '' ; exit 0 }
+}
+$r = $eng.Recognize([TimeSpan]::FromSeconds(${wait}))
+if ($r -and $r.Text) { $r.Text } else { '' }
+`;
+  return runWindowsSpeech(script, (wait + 8) * 1000);
+}
+
+function windowsTranscribeFile(filePath, language = "es") {
+  if (!filePath) return Promise.resolve({ ok: false, reason: "no-audio" });
+  const safe = String(filePath).replace(/'/g, "''");
+  const cultures = spanishFirstCultures(language)
+    .map((c) => `'${c}'`)
+    .join(",");
+  const script = `
+Add-Type -AssemblyName System.Speech
+if (-not (Test-Path -LiteralPath '${safe}')) { '' ; exit 0 }
+$eng = $null
+foreach ($c in @(${cultures})) {
+  try {
+    $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine ([Globalization.CultureInfo]::GetCultureInfo($c))
+    $eng.SetInputToWaveFile('${safe}')
+    $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+    break
+  } catch { $eng = $null }
+}
+if (-not $eng) {
+  try {
+    $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+    $eng.SetInputToWaveFile('${safe}')
+    $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+  } catch { '' ; exit 0 }
+}
+$parts = New-Object System.Collections.Generic.List[string]
+while ($true) {
+  $r = $eng.Recognize()
+  if (-not $r) { break }
+  if ($r.Text) { [void]$parts.Add($r.Text) }
+}
+($parts -join ' ').Trim()
+`;
+  return runWindowsSpeech(script, 16000);
+}
+
+module.exports = {
+  whisperTranscribe,
+  windowsDictation,
+  windowsTranscribeFile,
+  whisperLow,
+  whisperConfidence,
+};
