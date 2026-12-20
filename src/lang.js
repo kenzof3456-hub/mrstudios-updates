@@ -119,31 +119,43 @@ function voiceLangMatches(voice, lang) {
   return vl.startsWith(String(lang || "").toLowerCase());
 }
 
-function defaultVoiceForLang(lang, gender) {
+function defaultVoiceForLang(_lang, gender) {
   const g = gender === "female" ? "female" : "male";
   const hit =
-    EDGE_VOICES.find((v) => v.lang.toLowerCase().startsWith(lang) && v.gender === g) ||
-    EDGE_VOICES.find((v) => v.lang.toLowerCase().startsWith(lang));
+    EDGE_VOICES.find((v) => v.lang.toLowerCase().startsWith("es") && v.gender === g) ||
+    EDGE_VOICES.find((v) => v.lang.toLowerCase().startsWith("es"));
   if (hit) return { ...hit };
   return {
     engine: "edge",
-    id: lang === "en" ? "en-GB-RyanNeural" : "es-ES-AlvaroNeural",
-    label: lang === "en" ? "Ryan · en-GB" : "Álvaro · es-ES",
-    lang: lang === "en" ? "en-GB" : "es-ES",
+    id: "es-ES-AlvaroNeural",
+    label: "Álvaro · es-ES",
+    lang: "es-ES",
     gender: "male",
   };
 }
 
-function ttsVoiceFor(profile) {
-  const lang = (profile && profile.language) || "es";
-  const choice = (profile && profile.voice) || defaultVoiceForLang("es", "male");
-  if (voiceLangMatches(choice, lang)) return choice;
-  return defaultVoiceForLang(lang, choice.gender);
+function isSpanishVoice(voice) {
+  if (!voice) return false;
+  if (voice.engine === "openai") return true;
+  const blob = `${voice.lang || ""} ${voice.id || ""} ${voice.label || ""}`.toLowerCase();
+  if (/\ben(-|_)|english|en-gb|en-us/.test(blob) && !/\bes(-|_)|spanish|español/.test(blob)) return false;
+  return /^es/i.test(String(voice.lang || voice.id || "")) || /spanish|español|alvaro|álvaro|jorge|pablo|helena|sabina|dalia|elena/.test(blob);
 }
 
-/** Canned copy: Spanish or English; other languages use English canned + LLM for free-form. */
-function tx(lang, es, en) {
-  return lang === "es" ? es : en;
+function ttsVoiceFor(profile) {
+  const choice = (profile && profile.voice) || defaultVoiceForLang("es", "male");
+  if (choice.engine === "openai") return choice;
+  if (isSpanishVoice(choice)) return choice;
+  return defaultVoiceForLang("es", choice.gender);
+}
+
+/** Canned copy is always Spanish. English matching is off. */
+function tx(_lang, es, _en) {
+  return es;
+}
+
+function lockedLanguage() {
+  return "es";
 }
 
 module.exports = {
@@ -154,5 +166,7 @@ module.exports = {
   voiceLangMatches,
   defaultVoiceForLang,
   ttsVoiceFor,
+  isSpanishVoice,
   tx,
+  lockedLanguage,
 };

@@ -23,9 +23,13 @@ const llm = { apiKey: "", baseUrl: "", model: "" };
   assert.ok(!/Hecho/i.test(ask));
 
   const remembered = await messenger.handleTurnText("WhatsApp", detectIntent("WhatsApp"));
+  assert.match(remembered, /Señor, ¿quiere que se lo envíe por WhatsApp/i);
   assert.match(remembered, /Pedro/i);
-  assert.match(remembered, /lleg/i);
+  assert.ok(!/Hecho/i.test(remembered));
   assert.ok(memory.list().some((f) => /whatsapp/i.test(f.text) && /pedro/i.test(f.text)));
+  const sentPedro = await messenger.handleTurnText("sí", detectIntent("sí"));
+  assert.match(sentPedro, /Pedro/i);
+  assert.match(sentPedro, /lleg/i);
 
   memory.add("usa WhatsApp para mamá");
   const m2 = createMessenger({ memory });
@@ -33,8 +37,10 @@ const llm = { apiKey: "", baseUrl: "", model: "" };
     "manda un mensaje a mamá por WhatsApp que ya voy",
     detectIntent("manda un mensaje a mamá por WhatsApp que ya voy")
   );
-  assert.match(direct, /mam/i);
-  assert.match(direct, /voy/i);
+  assert.match(direct, /Señor, ¿quiere que se lo envíe por WhatsApp/i);
+  assert.ok(!/Hecho/i.test(direct));
+  const noSend = await m2.handleTurnText("no", detectIntent("no"));
+  assert.match(noSend, /Cancelado|No envié/i);
 
   const refuse = await m2.handleTurnText(
     "manda un mensaje a",
@@ -51,7 +57,9 @@ const llm = { apiKey: "", baseUrl: "", model: "" };
     messenger: createMessenger({ memory }),
   });
   assert.strictEqual(turn.intent, "send_message");
+  assert.match(turn.reply, /Señor, ¿quiere que se lo envíe por Discord/i);
   assert.match(turn.reply, /Ana/i);
+  assert.ok(turn.awaitConfirm);
 
   console.log("messenger ok");
 })().catch((e) => {

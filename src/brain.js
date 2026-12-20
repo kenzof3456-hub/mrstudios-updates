@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { detectIntent, looksLikeHello, isJunkStt } = require("./intents");
+const { setPendingAction } = require("./agency");
 const { judgeTurn, looksLikeNonsense, chatFallback } = require("./route");
 const { describeProfile, address } = require("./profile");
 const { formatNow } = require("./time");
@@ -12,7 +13,7 @@ const { say, aside } = require("./voice");
 const { parseWake } = require("./wake");
 const { pickWakeLine, capSpoken, isStatusDump, bootLine } = require("./spoken");
 const { resolveVoice, catalog, formatVoiceLine } = require("./voices");
-const { detectLanguage, isClearUtterance, languageName, localeFor, tx } = require("./lang");
+const { languageName, localeFor, tx, lockedLanguage } = require("./lang");
 const {
   isPiracy,
   pirateReply,
@@ -35,18 +36,19 @@ const { parsePlan, intentFromPlan, plannerPrompt } = require("./plan");
 
 function systemPrompt(profile, memory, lang) {
   const who = address(profile);
-  const langName = languageName(lang || profile.language || "es");
   return [
     `You are Jarvis, a sharp, well-informed desktop assistant for ${profile.realName} on ${profile.os}.`,
     `Always address him as ${who}. Never any other nickname. Use Luis only if he asks his real name.`,
-    `Reply in ${langName}. Match his language exactly.`,
+    `Reply ONLY in Spanish. Always. Even if he writes or speaks English, answer in Spanish. Never switch to English.`,
+    `Talk like a natural conversation: remember the recent turns, answer follow-ups, give opinions, jokes, and small talk. Do not use canned one-liners when he is chatting.`,
+    `Keep spoken replies to a few sentences, but allow a real back-and-forth. Ask a short follow-up when it fits.`,
     `Tone: lively, not extra. Warm, composed, a spark of wit when it earns its place — never a joke every line, never a canned status dump.`,
-    `Chat is the default. Express yourself freely: opinions, follow-ups, personality. Remember the recent turns and continue them. Not command-only. Lively, not a dump.`,
+    `Chat is the default. Express yourself freely. Remember the recent turns and continue them. Not command-only.`,
     `Think, then act. Use tools (web search, legal TV, screen/attach, craft files, Windows apps, send-message, memory, clock) only when this turn needs them.`,
     `When he asks to make code, mods, or 3D, write files to disk (original work only). When he says hazme esto / házmelo / do this, execute the last or stated safe action.`,
-    `Use his memory when it helps. If you do not know, search the web thoroughly (several pages), then summarize in 2 to 4 short sentences in his language: useful facts first, then at most 2 source links. Never paste raw page text. Legal TV only — no pirate streams. Refuse OS wipes. Ask once before deleting files or installing unknowns.`,
+    `Use his memory when it helps. If you do not know, search the web thoroughly (several pages), then summarize in 2 to 4 short sentences in Spanish: useful facts first, then at most 2 source links. Never paste raw page text. Legal TV only — no pirate streams. Refuse OS wipes. Ask once before deleting files or installing unknowns.`,
     `${who}'s memory:\n${memory.contextBlock()}`,
-    `Clock (for you, not a status dump): ${formatNow(localeFor(lang), lang).text}.`,
+    `Clock (for you, not a status dump): ${formatNow(localeFor("es"), "es").text}.`,
   ].join(" ");
 }
 
@@ -128,7 +130,7 @@ async function speakThought(llm, profile, memory, lang, brief, facts, history) {
 
 function withSpeech(result, profile) {
   if (!result) return result;
-  const lang = result.language || (profile && profile.language) || "es";
+  const lang = "es";
   const who = address(profile);
   if (result.reply && isStatusDump(result.reply)) {
     const line = bootLine(lang, who);
@@ -166,30 +168,27 @@ async function handleTurnBody({
   const parsed = parseWake(text);
   const work = parsed.woke ? parsed.rest : text;
 
+  const lang = lockedLanguage();
+  if (typeof setLanguage === "function") setLanguage(lang);
+  if (profile) {
+    profile.language = lang;
+    profile.locale = localeFor(lang);
+  }
+
   if (looksLikeHello(text) || looksLikeHello(work)) {
-    const lang = detectLanguage(text, (profile && profile.language) || "es");
-    if (typeof setLanguage === "function") setLanguage(lang);
-    if (profile) profile.language = lang;
     const who = address(profile);
     return {
-      reply: lang === "en" ? `Hello, ${who}.` : `Hola, ${who}.`,
+      reply: `Hola, ${who}.`,
       intent: "hello",
       language: lang,
     };
   }
 
-  const held = (profile && profile.language) || "es";
   const spoken = work || text;
   const confirmWord = /^(si|sí|no|yes)$/i.test(String(spoken || "").trim());
   const junk =
     Boolean(lowConfidence) ||
     (!confirmWord && (isJunkStt(spoken) || looksLikeNonsense(spoken)));
-  let lang = held;
-  if (!junk && isClearUtterance(spoken)) {
-    lang = detectLanguage(spoken, held);
-    if (typeof setLanguage === "function") setLanguage(lang);
-    if (profile) profile.language = lang;
-  }
 
   if (junk) {
     return {
@@ -209,7 +208,12 @@ async function handleTurnBody({
   if (messenger) {
     const sendReply = await messenger.handleTurnText(work, intent);
     if (sendReply) {
-      return { reply: sendReply, intent: "send_message" };
+      return {
+        reply: sendReply,
+        intent: "send_message",
+        awaitConfirm: /quiere que se lo envíe|WhatsApp, Discord|A quién|Qué le digo/i.test(sendReply),
+        language: lang,
+      };
     }
   }
 
@@ -231,7 +235,7 @@ async function handleTurnBody({
   if (intent.type === "hello") {
     const who = address(profile);
     return {
-      reply: lang === "en" ? `Hello, ${who}.` : `Hola, ${who}.`,
+      reply: `Hola, ${who}.`,
       intent: intent.type,
       language: lang,
     };
@@ -247,7 +251,7 @@ async function handleTurnBody({
 
   if (intent.type === "hearing") {
     return {
-      reply: lang === "en" ? "Yes, Señor, I hear you." : "Sí, Señor, te escucho.",
+      reply: "Sí, Señor, te escucho.",
       intent: "hearing",
       searched: false,
       language: lang,
@@ -295,16 +299,27 @@ async function handleTurnBody({
     };
   }
 
-  intent = await maybePlan(llm, intent, work, { profile, memory, lang, history });
+  if (intent.type === "action_cancel") {
+    return {
+      reply: "De acuerdo, Señor. No lo hago.",
+      intent: intent.type,
+      language: lang,
+    };
+  }
 
   const judged = judgeTurn(work);
-  if (intent.type === "question") {
-    if (judged.kind === "chat" || judged.kind === "unsure" || judged.kind === "junk") {
-      intent = { ...intent, type: "question", query: intent.query || work, need_web: false, chatKind: judged.kind };
-    } else if (judged.kind === "help" && judged.need_web) {
-      intent = { ...intent, type: "question", query: intent.query || work, need_web: true, chatKind: "help" };
-    } else if (intent.need_web !== true) {
-      intent = { ...intent, need_web: false, chatKind: judged.kind };
+  if (intent.type === "question" && (judged.kind === "chat" || judged.kind === "unsure" || judged.kind === "junk")) {
+    intent = { type: "question", query: intent.query || work, need_web: false, chatKind: "chat" };
+  } else {
+    intent = await maybePlan(llm, intent, work, { profile, memory, lang, history });
+    if (intent.type === "question") {
+      if (judged.kind === "help" && judged.need_web) {
+        intent = { ...intent, type: "question", query: intent.query || work, need_web: true, chatKind: "help" };
+      } else if (judged.kind !== "help") {
+        intent = { ...intent, need_web: false, chatKind: "chat" };
+      } else if (intent.need_web !== true) {
+        intent = { ...intent, need_web: false, chatKind: judged.kind };
+      }
     }
   }
 
@@ -367,7 +382,7 @@ async function handleTurnBody({
         reply: say(
           tx(lang, "No está en el catálogo.", "Not in the catalog."),
           `«${intent.query}»`,
-          tx(lang, "Prueba Álvaro, Jorge, Ryan, Nova.", "Try Álvaro, Jorge, Ryan, Nova.")
+          tx(lang, "Prueba Álvaro, Jorge, Pablo o Dalia.", "Try Álvaro, Jorge, Pablo or Dalia.")
         ),
         intent: intent.type,
         language: lang,
@@ -514,6 +529,17 @@ async function handleTurnBody({
   }
 
   if (intent.type === "open_app") {
+    if (!intent.confirmed) {
+      setPendingAction({ type: "open_app", app: intent.app });
+      const ask = `Señor, ¿quiere que lo abra?`;
+      return {
+        reply: intent.app ? `Señor, ¿quiere que abra ${intent.app}?` : ask,
+        speak: intent.app ? `Señor, ¿quiere que abra ${intent.app}?` : ask,
+        intent: "action_ask",
+        awaitConfirm: true,
+        language: lang,
+      };
+    }
     const r = await openApp(intent.app);
     setLastJob({ type: "open_app", app: intent.app });
     return {
@@ -525,6 +551,16 @@ async function handleTurnBody({
   }
 
   if (intent.type === "close_app") {
+    if (!intent.confirmed) {
+      setPendingAction({ type: "close_app", app: intent.app });
+      return {
+        reply: intent.app ? `Señor, ¿quiere que cierre ${intent.app}?` : "Señor, ¿quiere que lo cierre?",
+        speak: intent.app ? `Señor, ¿quiere que cierre ${intent.app}?` : "Señor, ¿quiere que lo cierre?",
+        intent: "action_ask",
+        awaitConfirm: true,
+        language: lang,
+      };
+    }
     const r = await closeApp(intent.app);
     return {
       reply: say(r.message, aside(memory, intent.app, lang)),
@@ -699,24 +735,25 @@ async function handleTurnBody({
   const memBits = aside(memory, q, lang);
   const fallback = useWeb
     ? say(formatSearchAnswer(q, results, lang), memBits)
-    : say(memBits || chatFallback(intent.chatKind || "chat", lang, address(profile)));
+    : say(memBits || chatFallback(intent.chatKind || "chat", lang, address(profile), history));
 
   const llmText = await think(llm, {
     timeout: 12000,
+    temperature: useWeb ? 0.4 : 0.75,
     messages: [
       { role: "system", content: systemPrompt(profile, memory, lang) },
-      ...(history || []).slice(-16),
+      ...(history || []).slice(-20),
       {
         role: "user",
         content:
           `${address(profile)}: ${q}\n\n` +
           (useWeb
             ? `Web notes for you only (do not read them aloud as a dump):\n` + packWebForLlm(results)
-            : "Conversation turn. Use recent history, memory, and judgment. Share a short opinion or follow-up when it fits. No web this turn.") +
-          `\n\nReply in ${languageName(lang)} as a continuing chat with ${address(profile)}. Lively, not a dump. No status list.` +
+            : "Conversation turn. Continue the recent history like a natural chat. Share an opinion, joke, or follow-up when it fits. No web this turn. No canned one-liner.") +
+          `\n\nReply ONLY in Spanish as a continuing chat with ${address(profile)}. Even if he wrote English, answer in Spanish. Lively, not a dump. No status list.` +
           (useWeb
             ? " Summarize in 2 to 4 short sentences: useful facts first, then at most 2 URLs. Do not paste raw page text."
-            : " Two or three short sentences unless he asked for code."),
+            : " A few short sentences, enough for a real back-and-forth, unless he asked for code."),
       },
     ],
   });
@@ -745,8 +782,7 @@ async function handleTurnBody({
 }
 
 function greeting(profile) {
-  const lang = (profile && profile.language) || "es";
-  return bootLine(lang, address(profile));
+  return bootLine("es", address(profile));
 }
 
 module.exports = { handleTurn, greeting, systemPrompt, hasThinker, think };

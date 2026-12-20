@@ -11,13 +11,13 @@ const CLIP = {
 /**
  * Default stack (first that works):
  * 1. Microsoft Edge neural es-ES-AlvaroNeural — refined Castilian male (Spanish analogue of the butler).
- * 2. en-GB-RyanNeural — UK male JARVIS timbre on the same Edge service.
- * 3. OpenAI fable — British male.
- * 4. Windows SAPI male (George / Jorge / Pablo / Alvaro).
- * 5. Chromium speechSynthesis male.
+ * 2. Other Spanish Edge voices (Jorge, Pablo).
+ * 3. OpenAI fable speaking Spanish text.
+ * 4. Windows SAPI Spanish male (Álvaro / Jorge / Pablo).
+ * 5. Chromium speechSynthesis Spanish male.
  */
 const JARVIS_TTS = {
-  edgeVoices: ["es-ES-AlvaroNeural", "en-GB-RyanNeural"],
+  edgeVoices: ["es-ES-AlvaroNeural", "es-MX-JorgeNeural", "es-ES-PabloNeural"],
   edgeRate: "-8%",
   edgePitch: "-6%",
   openaiVoice: "fable",
@@ -29,17 +29,12 @@ const JARVIS_TTS = {
 };
 
 const BROWSER_VOICE_PREFER = [
-  /ollie/i,
-  /george/i,
-  /ryan/i,
-  /daniel/i,
   /alvaro/i,
   /jorge/i,
   /pablo/i,
   /diego/i,
-  /en-gb/i,
-  /english united kingdom/i,
-  /microsoft david/i,
+  /raul/i,
+  /sabina/i,
 ];
 
 const BROWSER_VOICE_SKIP = [
@@ -53,10 +48,9 @@ function rankBrowserVoice(voices) {
     .map((v) => {
       let score = 0;
       const blob = `${v.name || ""} ${v.lang || ""}`;
-      if (/^en(-|_)GB/i.test(v.lang) && /male/i.test(v.name)) score += 8;
-      if (/^en(-|_)GB/i.test(v.lang)) score += 6;
-      if (/^es(-|_)ES/i.test(v.lang)) score += 5;
-      if (/^es/i.test(v.lang)) score += 3;
+      if (/^es(-|_)ES/i.test(v.lang)) score += 12;
+      if (/^es/i.test(v.lang)) score += 10;
+      if (/^en/i.test(v.lang)) score -= 20;
       if (BROWSER_VOICE_PREFER.some((re) => re.test(blob))) score += 10;
       if (/male/i.test(v.name)) score += 2;
       return { v, score };

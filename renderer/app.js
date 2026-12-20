@@ -237,7 +237,7 @@ async function runTurn(job) {
     res =
       (await Promise.race([
         window.jarvis.chat(spoken, history.slice(0, -1), { useAttach: job.useAttach }),
-        new Promise((r) => setTimeout(() => r(hung), 14000)),
+        new Promise((r) => setTimeout(() => r(hung), 25000)),
       ])) || hung;
   } catch (err) {
     res = { reply: "Fallo de enlace, Señor: " + ((err && err.message) || "error") };
@@ -246,15 +246,19 @@ async function runTurn(job) {
   addMsg("jarvis", reply);
   history.push({ role: "assistant", content: reply });
   const toSay = (res && res.speak) || reply;
-  if (res && res.language) {
-    const stt = { es: "es-MX", en: "en-GB", pt: "pt-BR", fr: "fr-FR", de: "de-DE", it: "it-IT", ja: "ja-JP", zh: "zh-CN", ko: "ko-KR" };
-    window.__jarvisSttLang = stt[res.language] || "es-MX";
-  }
+  window.__jarvisSttLang = "es-MX";
   if (res && res.voice) fillVoices().catch(() => {});
   await talk(toSay, {
     code: Boolean(res && (res.intent === "craft" || res.intent === "save_code")),
     search: Boolean(res && (res.searched || res.intent === "tv")),
+    keepArmed: Boolean(res && res.awaitConfirm),
   });
+  if (res && res.awaitConfirm) {
+    needWake = false;
+    awaitCommand = true;
+    if (ear) ear.textContent = "ESCUCHANDO";
+    applyOrb();
+  }
 }
 
 async function sayRepeat() {
@@ -277,6 +281,7 @@ async function onHeard(finalText, meta) {
   let echo = false;
   let junk = false;
   let hearing = false;
+  let hello = false;
   try {
     const gate = await window.jarvis.earCheck({
       text: heard,
@@ -285,6 +290,7 @@ async function onHeard(finalText, meta) {
     echo = Boolean(gate && gate.echo);
     junk = Boolean(gate && gate.junk);
     hearing = Boolean(gate && gate.hearing);
+    hello = Boolean(gate && gate.hello);
   } catch {
     echo = false;
   }
@@ -297,9 +303,16 @@ async function onHeard(finalText, meta) {
       const restGate = await window.jarvis.earCheck({ text: parsed.rest, last: "" });
       restJunk = Boolean(restGate && restGate.junk);
       if (restGate && restGate.hearing) hearing = true;
+      if (restGate && restGate.hello) hello = true;
     } catch {
       restJunk = false;
     }
+  }
+  if (hello) {
+    needWake = false;
+    awaitCommand = false;
+    enqueueSend(parsed.woke && parsed.rest ? parsed.rest : heard);
+    return;
   }
   if (hearing && !low) {
     needWake = false;

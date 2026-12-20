@@ -24,6 +24,18 @@ function createMessenger({ memory }) {
       return { consume: true, cancelled: true };
     }
     const app = canonicalApp(raw);
+    if (pending.missing === "confirm") {
+      if (/^(si|sí|yes|dale|hazlo|ok|okay|confirmo|adelante|envialo|envíalo|mandalo|mándalo)$/.test(n)) {
+        pending.missing = null;
+        pending.confirmed = true;
+        return { consume: true };
+      }
+      if (/^(no|cancelar|cancela|olvidalo|stop)$/.test(n)) {
+        clear();
+        return { consume: true, cancelled: true };
+      }
+      return { consume: false };
+    }
     if (pending.missing === "app" && app) {
       pending.app = app;
       pending.missing = null;
@@ -113,8 +125,16 @@ function createMessenger({ memory }) {
       );
     }
 
-    pending = { to, body, app, missing: null };
-    return finish();
+    pending = { to, body, app, missing: "confirm", confirmed: false };
+    return askSendConfirm(to, app);
+  }
+
+  function askSendConfirm(to, app) {
+    const via = app ? ` por ${app}` : "";
+    return say(
+      `Señor, ¿quiere que se lo envíe${via}?`,
+      to ? `Es para ${to}.` : ""
+    );
   }
 
   return {
@@ -127,12 +147,23 @@ function createMessenger({ memory }) {
         if (c && c.cancelled) {
           return say("Cancelado.", "No envié nada.");
         }
-        if (c && c.consume) return finish();
+        if (c && c.consume) {
+          if (pending && pending.confirmed) return finish();
+          if (pending && pending.to && pending.body && pending.app) {
+            pending.missing = "confirm";
+            pending.confirmed = false;
+            return askSendConfirm(pending.to, pending.app);
+          }
+          return handleParsed(pending || {});
+        }
+        if (pending && pending.missing === "confirm") {
+          return askSendConfirm(pending.to, pending.app);
+        }
       }
       if (parsedIntent && parsedIntent.type === "send_message") {
         return handleParsed(parsedIntent);
       }
-      if (pending && parsedIntent && parsedIntent.type !== "empty") {
+      if (pending && pending.missing !== "confirm" && parsedIntent && parsedIntent.type !== "empty") {
         clear();
       }
       return null;

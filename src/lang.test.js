@@ -20,14 +20,19 @@ assert.strictEqual(localeFor("en"), "en-GB");
 
 const v = ttsVoiceFor({
   language: "en",
-  voice: { engine: "edge", id: "es-ES-AlvaroNeural", lang: "es-ES", gender: "male" },
+  voice: { engine: "edge", id: "en-GB-RyanNeural", lang: "en-GB", gender: "male" },
 });
-assert.strictEqual(v.id, "en-GB-RyanNeural");
+assert.strictEqual(v.id, "es-ES-AlvaroNeural");
+assert.strictEqual(require("./lang").tx("en", "Hola", "Hello"), "Hola");
 
 const keep = ttsVoiceFor({
   language: "es",
   voice: { engine: "edge", id: "es-ES-AlvaroNeural", lang: "es-ES", gender: "male" },
 });
 assert.strictEqual(keep.id, "es-ES-AlvaroNeural");
+assert.strictEqual(
+  ttsVoiceFor({ voice: { engine: "edge", id: "en-US-GuyNeural", lang: "en-US", gender: "male" } }).id,
+  "es-ES-AlvaroNeural"
+);
 
 console.log("lang ok");

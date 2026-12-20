@@ -99,5 +99,9 @@ assert.match(main, /uncaughtException/);
 assert.match(fs.readFileSync(path.join(root, "renderer", "listen.js"), "utf8"), /captureLoop|transcribeBlob/);
 assert.match(fs.readFileSync(path.join(root, "src", "stt.js"), "utf8"), /windowsTranscribeFile/);
 assert.match(fs.readFileSync(path.join(root, "src", "route.js"), "utf8"), /qué haces|que haces/);
+assert.match(fs.readFileSync(path.join(root, "src", "brain.js"), "utf8"), /¿quiere que abra/);
+assert.match(fs.readFileSync(path.join(root, "src", "messenger.js"), "utf8"), /¿quiere que se lo envíe/);
+assert.match(app, /hello/);
+assert.match(fs.readFileSync(path.join(root, "src", "stt.js"), "utf8"), /hola/);
 
 console.log("mustship ok");

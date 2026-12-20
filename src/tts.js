@@ -59,7 +59,7 @@ async function edgeTts(text, preferred, speech) {
   const spoken = forSpeech(text, speech);
   if (!spoken) return null;
   const voices = [];
-  if (preferred) voices.push(preferred);
+  if (preferred && /^es[-_]/i.test(preferred)) voices.push(preferred);
   for (const v of JARVIS_TTS.edgeVoices) {
     if (!voices.includes(v)) voices.push(v);
   }
@@ -124,14 +124,17 @@ if ($want) {
   if ($v) { try { $s.SelectVoice($v.Name); $picked = $true } catch {} }
 }
 if (-not $picked) {
-  $prefer = @('George','Ryan','Ollie','Daniel','Alvaro','Jorge','Pablo','Diego')
+  $prefer = @('Alvaro','Álvaro','Jorge','Pablo','Diego','Raul','Raúl')
   foreach ($p in $prefer) {
     $v = $all | Where-Object { $_.Name -match $p } | Select-Object -First 1
     if ($v) { try { $s.SelectVoice($v.Name); $picked = $true; break } catch {} }
   }
 }
 if (-not $picked) {
-  try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male, [System.Speech.Synthesis.VoiceAge]::Adult, 0, [Globalization.CultureInfo]::GetCultureInfo('en-GB')) } catch {}
+  try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male, [System.Speech.Synthesis.VoiceAge]::Adult, 0, [Globalization.CultureInfo]::GetCultureInfo('es-ES')) } catch {}
+  if (-not $picked) {
+    try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male, [System.Speech.Synthesis.VoiceAge]::Adult, 0, [Globalization.CultureInfo]::GetCultureInfo('es-MX')) } catch {}
+  }
 }
 $s.Speak('${spoken.slice(0, 1500)}')
 `;

@@ -7,7 +7,7 @@ function flatten(text) {
 }
 
 const SKIP = /helena|sabina|elvira|monica|laura|pilar|paulina|zira|hazel|susan|nova|shimmer/i;
-const PREFER = /ollie|george|ryan|daniel|alvaro|jorge|pablo|diego|united kingdom|en-gb/i;
+const PREFER = /alvaro|jorge|pablo|diego|raul|español|spanish/i;
 const SILENT =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
@@ -68,7 +68,9 @@ function pickJarvisVoice(preferredName) {
   const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
   if (preferredName) {
     const hit = voices.find(
-      (v) => v.name === preferredName || (v.name && v.name.toLowerCase().includes(String(preferredName).toLowerCase()))
+      (v) =>
+        /^es/i.test(v.lang || "") &&
+        (v.name === preferredName || (v.name && v.name.toLowerCase().includes(String(preferredName).toLowerCase())))
     );
     if (hit) return hit;
   }
@@ -78,9 +80,9 @@ function pickJarvisVoice(preferredName) {
     if (SKIP.test(v.name || "")) continue;
     const blob = `${v.name || ""} ${v.lang || ""}`;
     let score = 0;
-    if (/^en(-|_)GB/i.test(v.lang)) score += 6;
-    if (/^es(-|_)ES/i.test(v.lang)) score += 5;
-    if (/^es/i.test(v.lang)) score += 3;
+    if (/^es(-|_)ES/i.test(v.lang)) score += 12;
+    if (/^es/i.test(v.lang)) score += 10;
+    if (/^en/i.test(v.lang)) score -= 20;
     if (PREFER.test(blob)) score += 10;
     if (/male/i.test(v.name)) score += 2;
     if (score > bestScore) {
@@ -88,7 +90,7 @@ function pickJarvisVoice(preferredName) {
       best = v;
     }
   }
-  return best || voices.find((v) => /^es/i.test(v.lang)) || voices[0] || null;
+  return best && /^es/i.test(best.lang || "") ? best : voices.find((v) => /^es/i.test(v.lang)) || best || null;
 }
 
 function waitVoices() {
@@ -197,14 +199,14 @@ function speakBrowser(text, onLevel, plan) {
       Math.min(12000, 900 + spoken.length * 80)
     );
     const u = new SpeechSynthesisUtterance(spoken);
-    u.lang = (plan && plan.lang) || "es-ES";
+    u.lang = "es-ES";
     u.rate = 0.96;
     u.pitch = 0.9;
     u.volume = 1;
     const voice = pickJarvisVoice(plan && plan.voice);
     if (voice) {
       u.voice = voice;
-      if (voice.lang) u.lang = voice.lang;
+      u.lang = /^es/i.test(voice.lang || "") ? voice.lang : "es-ES";
     }
     u.onend = () => finish(true);
     u.onerror = (e) => finish(false, (e && e.error) || "utterance error");

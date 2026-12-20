@@ -29,6 +29,12 @@ function migrate(profile) {
   if (!next.nickname || /^rabbit$/i.test(String(next.nickname))) {
     next.nickname = "Señor";
   }
+  next.language = "es";
+  next.locale = "es-MX";
+  const voiceLang = String((next.voice && (next.voice.lang || next.voice.id)) || "");
+  if (next.voice && next.voice.engine !== "openai" && !/^es/i.test(voiceLang) && !/spanish|español/i.test(voiceLang)) {
+    next.voice = { ...DEFAULT_PROFILE.voice };
+  }
   return next;
 }
 
@@ -38,7 +44,13 @@ function loadProfile(userDataDir) {
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
       const next = migrate(parsed);
-      if (!parsed.nickname || /^rabbit$/i.test(String(parsed.nickname))) {
+      if (
+        !parsed.nickname ||
+        /^rabbit$/i.test(String(parsed.nickname)) ||
+        parsed.language !== "es" ||
+        parsed.locale !== "es-MX" ||
+        JSON.stringify(parsed.voice || {}) !== JSON.stringify(next.voice || {})
+      ) {
         saveProfile(userDataDir, next);
       }
       return next;
@@ -59,15 +71,8 @@ function saveProfile(userDataDir, profile) {
   );
 }
 
-function describeProfile(profile, lang = "es") {
+function describeProfile(profile, _lang = "es") {
   const who = address(profile);
-  if (lang === "en") {
-    return [
-      `You're ${profile.realName}.`,
-      `I call you ${who}. Always.`,
-      `System: ${profile.os}.`,
-    ].join("\n");
-  }
   return [
     `Eres ${profile.realName}.`,
     `Te llamo ${who}. Siempre.`,

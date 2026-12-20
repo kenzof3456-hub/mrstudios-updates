@@ -24,6 +24,14 @@ assert.strictEqual(isJunkStt("abecedario"), true);
 assert.strictEqual(isJunkStt("qué es honda"), false);
 assert.strictEqual(isJunkStt("me escuchas"), false);
 assert.strictEqual(isJunkStt("qué opinas de esa peli"), false);
+assert.strictEqual(isJunkStt("hola"), false);
+assert.strictEqual(isJunkStt("hello"), false);
+assert.strictEqual(isJunkStt("hi"), false);
+assert.strictEqual(require("./intents").looksLikeHello("hola"), true);
+assert.strictEqual(require("./intents").looksLikeHello("hello"), true);
+assert.strictEqual(require("./route").looksLikeNonsense("hola"), false);
+assert.strictEqual(require("./route").looksLikeNonsense("hello"), false);
+assert.strictEqual(require("./route").looksLikeNonsense("hi"), false);
 
 assert.strictEqual(isEcho("Sí, Señor, te escucho.", "Sí, Señor, te escucho."), true);
 assert.strictEqual(isEcho("jarvis", "En línea, Señor."), false);
@@ -33,7 +41,7 @@ const long =
   "Primera frase del resumen. Segunda frase con el dato. Tercera frase de cierre. Cuarta que no se dice.";
 assert.strictEqual(
   capSpoken(long),
-  "Primera frase del resumen. Segunda frase con el dato. Tercera frase de cierre."
+  "Primera frase del resumen. Segunda frase con el dato. Tercera frase de cierre. Cuarta que no se dice."
 );
 assert.strictEqual(
   capSpoken(long, { search: true }),
@@ -56,6 +64,7 @@ assert.doesNotMatch(hi, /Adjuntar|notas guardadas|America\//);
 
 const prompt = systemPrompt(profile, { contextBlock: () => "" }, "es");
 assert.match(prompt, /Chat is the default/);
+assert.match(prompt, /Reply ONLY in Spanish/);
 assert.match(prompt, /Express yourself/);
 assert.match(prompt, /search the web thoroughly/);
 assert.match(prompt, /at most 2 source links/);
@@ -202,7 +211,59 @@ assert.match(listen, /__jarvisMicId/);
   assert.strictEqual(opinion.searched, false);
   assert.match(opinion.reply, /Señor/);
   assert.match(opinion.speak, /Señor/);
-  assert.ok(opinion.speak.split(/[.!?]/).filter((s) => s.trim()).length <= 3);
+  assert.ok(opinion.speak.split(/[.!?]/).filter((s) => s.trim()).length <= 4);
+
+  const englishChat = await handleTurn({
+    text: "how are you",
+    history: [{ role: "user", content: "ayer vi una peli" }],
+    profile: who,
+    llm: {
+      apiKey: "test",
+      chat: async ({ json, messages }) => {
+        if (json) throw new Error("chat should skip planner");
+        const blob = JSON.stringify(messages);
+        assert.match(blob, /ONLY in Spanish|Reply ONLY in Spanish/);
+        assert.match(blob, /peli/);
+        return "Estoy bien, Señor. Esa peli sigue en la mesa. ¿La terminaste?";
+      },
+    },
+    memory,
+  });
+  assert.strictEqual(englishChat.searched, false);
+  assert.strictEqual(englishChat.language, "es");
+  assert.match(englishChat.reply, /Señor/);
+  assert.doesNotMatch(englishChat.reply, /Hello|I'm here|How are you/i);
+
+  const helloEn = await handleTurn({
+    text: "hello",
+    history: [],
+    profile: who,
+    llm: boom,
+    memory,
+  });
+  assert.strictEqual(helloEn.reply, "Hola, Señor.");
+  assert.strictEqual(who.language, "es");
+
+  const holaLow = await handleTurn({
+    text: "hola",
+    history: [],
+    profile: who,
+    llm: boom,
+    memory,
+    lowConfidence: true,
+  });
+  assert.strictEqual(holaLow.reply, "Hola, Señor.");
+  assert.strictEqual(holaLow.intent, "hello");
+
+  const helloLow = await handleTurn({
+    text: "hello",
+    history: [],
+    profile: who,
+    llm: boom,
+    memory,
+    lowConfidence: true,
+  });
+  assert.strictEqual(helloLow.reply, "Hola, Señor.");
 
   console.log("ear ok");
 })().catch((err) => {

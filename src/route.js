@@ -66,12 +66,13 @@ function looksLikeHelp(raw) {
 }
 
 function looksLikeNonsense(raw) {
+  if (looksLikeHello(raw) || looksLikeHearing(raw)) return false;
   if (isJunkStt(raw)) return true;
   const tokens = tokensOf(raw);
   if (!tokens.length) return true;
-  if (/^(si|no|yes)$/.test(tokens.join(" "))) return false;
+  if (/^(si|no|yes|ok|ya|hey|hi)$/.test(tokens.join(" "))) return false;
   const letters = tokens.join("");
-  if (letters.length <= 2) return true;
+  if (letters.length <= 1) return true;
   const unique = new Set(tokens);
   if (tokens.length >= 4 && unique.size <= 2) return true;
   const englishBabble = new Set([
@@ -109,22 +110,20 @@ function judgeTurn(raw) {
       /(que echan|television|en la tele)/.test(t);
     return { kind: "help", need_web: needWeb };
   }
-  return { kind: "unsure", need_web: false };
+  return { kind: "chat", need_web: false };
 }
 
-function chatFallback(kind, lang, who) {
+function chatFallback(kind, _lang, who, history) {
   const name = who || "Señor";
+  const lastUser = [...(history || [])].reverse().find((m) => m && m.role === "user");
+  const lastBit = lastUser && lastUser.content ? String(lastUser.content).trim() : "";
   if (kind === "unsure") {
-    return lang === "en"
-      ? `I'm not sure if you want to chat or need help, ${name}. Can you say that again?`
-      : `No estoy seguro si quieres charlar o que te ayude, ${name}. ¿Me lo dices otra vez?`;
+    return `No estoy seguro si quieres charlar o que te ayude, ${name}. ¿Me lo dices otra vez?`;
   }
-  if (kind === "chat") {
-    return lang === "en" ? `I'm here, ${name}. Tell me more.` : `Aquí estoy, ${name}. Cuéntame más.`;
+  if (lastBit) {
+    return `Te sigo, ${name}. Sobre «${lastBit.slice(0, 80)}», dime un poco más y lo vemos juntos.`;
   }
-  return lang === "en"
-    ? `I'm here, ${name}. Say more, or type it.`
-    : `Sigo aquí, ${name}. Dime más o escribe con calma.`;
+  return `Aquí estoy, ${name}. Cuéntame con calma, que te sigo la conversación.`;
 }
 
 module.exports = {

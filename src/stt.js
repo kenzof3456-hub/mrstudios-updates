@@ -38,7 +38,7 @@ function whisperTranscribe({ apiKey, baseUrl, audio, mime, filename, language })
   const name = filename || "speech.webm";
   const type = mime || "audio/webm";
   const boundary = "----jarvisStt" + Date.now().toString(16);
-  const lang = language && /^es/i.test(language) ? "es" : language || "es";
+  const lang = "es";
   const head =
     `--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n` +
     `--${boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\n${lang}\r\n` +
@@ -96,10 +96,25 @@ function whisperTranscribe({ apiKey, baseUrl, audio, mime, filename, language })
   });
 }
 
-function spanishFirstCultures(language) {
-  const want = String(language || "es");
-  if (/^en/i.test(want)) return ["en-US", "en-GB", "es-MX", "es-ES"];
-  return ["es-MX", "es-ES", "es-US", "en-US"];
+function spanishFirstCultures(_language) {
+  return ["es-MX", "es-ES", "es-US"];
+}
+
+function greetingGrammarPs() {
+  return `
+$choices = New-Object System.Speech.Recognition.Choices
+@(
+  'hola','hello','hi','ola','holi','buenas',
+  'hola jarvis','hello jarvis','jarvis hola','jarvis hello','jarvis',
+  'me escuchas','me oyes','estas ahi',
+  'como estas','que haces','que hora es'
+) | ForEach-Object { [void]$choices.Add($_) }
+$gb = New-Object System.Speech.Recognition.GrammarBuilder
+$gb.Culture = $eng.RecognizerInfo.Culture
+$gb.Append($choices)
+$eng.UnloadAllGrammars()
+$eng.LoadGrammar((New-Object System.Speech.Recognition.Grammar $gb))
+`;
 }
 
 function runWindowsSpeech(script, timeoutMs) {
@@ -152,13 +167,8 @@ if ($r -and $r.Text) { $r.Text } else { '' }
   return runWindowsSpeech(script, (wait + 8) * 1000);
 }
 
-function windowsTranscribeFile(filePath, language = "es") {
-  if (!filePath) return Promise.resolve({ ok: false, reason: "no-audio" });
-  const safe = String(filePath).replace(/'/g, "''");
-  const cultures = spanishFirstCultures(language)
-    .map((c) => `'${c}'`)
-    .join(",");
-  const script = `
+function windowsEngineOpenPs(safe, cultures) {
+  return `
 Add-Type -AssemblyName System.Speech
 if (-not (Test-Path -LiteralPath '${safe}')) { '' ; exit 0 }
 $eng = $null
@@ -166,7 +176,6 @@ foreach ($c in @(${cultures})) {
   try {
     $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine ([Globalization.CultureInfo]::GetCultureInfo($c))
     $eng.SetInputToWaveFile('${safe}')
-    $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
     break
   } catch { $eng = $null }
 }
@@ -174,9 +183,20 @@ if (-not $eng) {
   try {
     $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine
     $eng.SetInputToWaveFile('${safe}')
-    $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
   } catch { '' ; exit 0 }
 }
+`;
+}
+
+function windowsTranscribeFile(filePath, language = "es") {
+  if (!filePath) return Promise.resolve({ ok: false, reason: "no-audio" });
+  const safe = String(filePath).replace(/'/g, "''");
+  const cultures = spanishFirstCultures(language)
+    .map((c) => `'${c}'`)
+    .join(",");
+  const dictation = `
+${windowsEngineOpenPs(safe, cultures)}
+$eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
 $parts = New-Object System.Collections.Generic.List[string]
 while ($true) {
   $r = $eng.Recognize()
@@ -185,7 +205,21 @@ while ($true) {
 }
 ($parts -join ' ').Trim()
 `;
-  return runWindowsSpeech(script, 16000);
+  const greet = `
+${windowsEngineOpenPs(safe, cultures)}
+${greetingGrammarPs()}
+$r = $eng.Recognize()
+if ($r -and $r.Text) { $r.Text } else { '' }
+`;
+  return runWindowsSpeech(dictation, 16000).then(async (local) => {
+    const { isJunkStt, looksLikeHello } = require("./intents");
+    if (local && local.ok && local.text && (looksLikeHello(local.text) || !isJunkStt(local.text))) {
+      return local;
+    }
+    const hit = await runWindowsSpeech(greet, 12000);
+    if (hit && hit.ok && hit.text) return hit;
+    return local && local.reason ? local : { ok: false, reason: "empty" };
+  });
 }
 
 module.exports = {

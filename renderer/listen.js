@@ -87,7 +87,10 @@ async function blobToWavBlob(blob) {
     const raw = await blob.arrayBuffer();
     const audio = await ctx.decodeAudioData(raw.slice(0));
     const samples = resampleMono(audio, 16000);
-    return new Blob([encodeWav(samples, 16000)], { type: "audio/wav" });
+    const pad = Math.round(16000 * 0.28);
+    const padded = new Float32Array(pad + samples.length + pad);
+    padded.set(samples, pad);
+    return new Blob([encodeWav(padded, 16000)], { type: "audio/wav" });
   } finally {
     try {
       await ctx.close();
@@ -263,7 +266,7 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
           }
         } else if (speaking) {
           quietSince += 80;
-          if (quietSince > 900) await flush();
+          if (quietSince > 1100) await flush();
         }
         if (!heardVoice && Date.now() - started > 5500 && peak < 0.012) {
           heardVoice = true;

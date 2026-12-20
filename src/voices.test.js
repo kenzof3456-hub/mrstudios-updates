@@ -18,4 +18,6 @@ assert.equal(celebrityQuery("paul bettany"), true);
 assert.equal(resolveVoice("paul bettany").celebrity, true);
 
 assert.equal(resolveVoice("xyzzy-not-a-voice").ok, false);
+assert.equal(resolveVoice("Ryan").ok, false);
+assert.ok(require("./voices").catalog().every((v) => v.engine === "openai" || /^es/i.test(v.lang || v.id)));
 console.log("voices ok");

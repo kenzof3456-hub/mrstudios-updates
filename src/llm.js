@@ -1,13 +1,13 @@
 const https = require("https");
 const { URL } = require("url");
 
-function postChat({ apiKey, baseUrl, model, messages, timeout = 45000, json = false }) {
+function postChat({ apiKey, baseUrl, model, messages, timeout = 45000, json = false, temperature }) {
   if (!apiKey) return Promise.resolve(null);
   const root = (baseUrl || "https://api.openai.com/v1").replace(/\/$/, "");
   const url = new URL(`${root}/chat/completions`);
   const body = JSON.stringify({
     model: model || "gpt-4o-mini",
-    temperature: json ? 0.2 : 0.45,
+    temperature: temperature != null ? temperature : json ? 0.2 : 0.7,
     messages,
     ...(json ? { response_format: { type: "json_object" } } : {}),
   });
@@ -48,8 +48,16 @@ function postChat({ apiKey, baseUrl, model, messages, timeout = 45000, json = fa
   });
 }
 
-function chatWithLlm({ apiKey, baseUrl, model, messages, timeout, json }) {
-  return postChat({ apiKey, baseUrl, model, messages, timeout: timeout || 12000, json });
+function chatWithLlm({ apiKey, baseUrl, model, messages, timeout, json, temperature }) {
+  return postChat({
+    apiKey,
+    baseUrl,
+    model,
+    messages,
+    timeout: timeout || 12000,
+    json,
+    temperature,
+  });
 }
 
 function visionRead({ apiKey, baseUrl, model, dataUrl, prompt }) {

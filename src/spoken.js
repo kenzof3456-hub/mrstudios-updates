@@ -30,13 +30,13 @@ function isStatusDump(text) {
   return false;
 }
 
-function bootLine(lang, who) {
+function bootLine(_lang, who) {
   const name = who || "Señor";
-  return lang === "en" ? `Online, ${name}.` : `En línea, ${name}.`;
+  return `En línea, ${name}.`;
 }
 
 function capSpoken(text, opts = {}) {
-  const lang = opts.lang || "es";
+  const lang = "es";
   const who = opts.who || "Señor";
   if (isStatusDump(text)) return bootLine(lang, who);
   let sents = splitSentences(text).map((s) => s.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim());
@@ -48,10 +48,10 @@ function capSpoken(text, opts = {}) {
   } else if (opts.code) {
     sents = sents.slice(0, 8);
     if (!sents.length) {
-      return lang === "en" ? `The code is in the chat, ${who}.` : `El código está en el chat, ${who}.`;
+      return `El código está en el chat, ${who}.`;
     }
   } else {
-    sents = sents.slice(0, 3);
+    sents = sents.slice(0, 4);
   }
   return sents.join(" ").replace(/\s+/g, " ").trim();
 }
@@ -97,8 +97,8 @@ const WITS = {
   ],
 };
 
-function pickWakeLine(lang) {
-  const code = lang === "es" ? "es" : "en";
+function pickWakeLine(_lang) {
+  const code = "es";
   if (Math.random() < 0.22) {
     const pool = WITS[code];
     return pool[Math.floor(Math.random() * pool.length)];

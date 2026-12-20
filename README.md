@@ -2,13 +2,13 @@
 
 Asistente de escritorio **nativo para Windows** (Electron). No es un sitio web.
 
-Jarvis habla con **Señor** (Luis). Contesta en el **mismo idioma** que Señor (español, inglés, etc.). Tono: cálido, un toque de ingenio, sin carnaval.
+Jarvis habla con **Señor** (Luis). Contesta **siempre en español**, aunque Señor escriba o hable en inglés. Tono: cálido, un toque de ingenio, sin carnaval.
 
 ## Descargar
 
-Instalador de Windows (release `jarvis-1.0.2`):
+Instalador de Windows (release `jarvis-1.0.3`):
 
-https://github.com/kenzof3456-hub/mrstudios-updates/releases/download/jarvis-1.0.2/Jarvis-Setup-1.0.2.exe
+https://github.com/kenzof3456-hub/mrstudios-updates/releases/download/jarvis-1.0.3/Jarvis-Setup-1.0.3.exe
 
 No bajes el `.exe` desde la vista de archivos de git. Esa página es HTML y Windows lo marca como dañado.
 
@@ -21,7 +21,7 @@ No bajes el `.exe` desde la vista de archivos de git. Esa página es HTML y Wind
 5. Cámara de Discord (mejor esfuerzo): abre Discord si hace falta, enfoca la ventana y envía **Ctrl+Shift+V** (Toggle Camera).
 6. Preguntas generales, gente, extras de TV y docs de código: busca **varias páginas** (no un snippet), combina y cita 2–5 URLs cortas. El planificador pone `need_web` salvo herramientas locales (hora, abrir app, hola).
 7. Hora, día de la semana y fecha en español, zona horaria local de Windows.
-8. **Voz:** oído siempre (o PTT). Palabra de activación **«Jarvis»** → responde en voz alta al momento (saludo o chiste). Luego ejecuta la orden hablada. TTS por defecto: **Microsoft Edge neural `es-ES-AlvaroNeural`** (varón castellano sobrio; análogo español del mayordomo británico). Reserva: `en-GB-RyanNeural`, OpenAI **`fable`**, SAPI masculino, Chromium.
+8. **Voz:** oído siempre (o PTT). Palabra de activación **«Jarvis»** → responde en voz alta al momento (saludo o chiste). Luego ejecuta la orden hablada. TTS por defecto: **Microsoft Edge neural `es-ES-AlvaroNeural`** (varón castellano sobrio; análogo español del mayordomo británico). Reserva: otras voces Edge en español, OpenAI **`fable`** leyendo español, SAPI masculino en español, Chromium.
 9. **Pantalla (solo si lo pides):** «mira mi pantalla» captura el monitor principal y la guarda en `userData/last-screen.png`. Nunca en segundo plano. «qué es esto» / «quién es esta persona»: visión (si hay API) u OCR local (`tesseract`), luego búsqueda web de **figuras públicas**. La imagen solo se envía al LLM que configuraste. Sin webcam siempre encendida ni base de caras de extraños.
 10. **Mensajes a una persona:** «manda a mamá por WhatsApp que ya voy». Parsea destinatario, texto y app (WhatsApp, Discord, Telegram, SMS, correo). Si no dices app, usa un recuerdo tipo «usa WhatsApp para mamá» o pregunta **una vez** y lo guarda. En Windows abre/enfoca la app (URI `whatsapp://`, `wa.me`, `discord`, `tg://`, `mailto:`, `sms:`), busca el contacto, pega y Enter. Confirma en voz qué se mandó o qué lo bloqueó. Sin destinatario + mensaje claros, no envía. Apodos desde `memory.json`; no inventa números ni correos.
 11. **Adjuntar:** botón visible **Adjuntar** en el compositor (no detrás del orbe). Fotos, capturas y docs se copian a `userData/uploads`. Preview pequeña. El siguiente mensaje (o «mira esto» / enviar vacío) usa el archivo. Caras: visión + web de famosos; si no sabe, lo dice. No inventa identidades. No doxxea (sin dirección, teléfono ni acecho laboral). Solo local, salvo el LLM que configuraste.
@@ -40,10 +40,10 @@ Tono: cálido, vivo, sin excesos. UI: esfera holográfica **cian** (wireframe ti
 4. Con Oído ON, habla y te oye (también «Jarvis, qué hora es»). Si no hay micro (esta nube), el teclado sigue.
 5. TTS por defecto (estilo J.A.R.V.I.S. legal, sin clonar al actor):
    - **`es-ES-AlvaroNeural`** (Microsoft Edge neural, varón castellano calmado — el texto sigue en español).
-   - Si falla: **`en-GB-RyanNeural`** (varón británico en el mismo servicio Edge).
-   - Con `OPENAI_API_KEY`: **`fable`** (varón británico OpenAI).
-   - Windows SAPI: George / Jorge / Pablo / Álvaro (masculino).
-   - Chromium `speechSynthesis` con la voz masculina más cercana.
+   - Si falla: otras voces Edge en español (`es-MX-JorgeNeural`, `es-ES-PabloNeural`).
+   - Con `OPENAI_API_KEY`: **`fable`** leyendo el texto en español.
+   - Windows SAPI: Álvaro / Jorge / Pablo (masculino, español).
+   - Chromium `speechSynthesis` con la voz española más cercana.
    - **Cambio de voz:** selector **Voz** arriba (Edge, OpenAI, Windows, Chromium). Di **«habla con voz de Jorge»** / **«cambia la voz a Nova»**. Queda en `profile.json`. No clona famosos ni muestras de audio: solo catálogo legal.
 
 Referencia de personaje (metadatos públicos, no el archivo de audio): el clip [Audio de Jarvis (despertador de cada mañana) parte 3](https://www.youtube.com/watch?v=uneoc9zZan0) de THExMISIOxYT es una alarma fan en español al estilo de J.A.R.V.I.S. de Iron Man (en cine, Paul Bettany). Jarvis **no descarga ni clona** ese audio.
@@ -53,7 +53,7 @@ Oído continuo puede oír al propio TTS; Jarvis pausa el reconocimiento mientras
 ## Cómo oír a Jarvis (Windows)
 
 1. Altavoces o auriculares enchufados; volumen de Windows **no en 0** y Jarvis no silenciado en el mezclador.
-2. Instala voces: **Configuración → Hora e idioma → Voz** (Álvaro, Jorge, George, Ryan). Edge instalado ayuda al TTS neural.
+2. Instala voces: **Configuración → Hora e idioma → Voz** (Álvaro, Jorge, Pablo). Edge instalado ayuda al TTS neural.
 3. El **primer clic** en la ventana desbloquea el audio **y** enciende Oído (pide el mic al momento).
 4. El chip **HABLANDO** debe encenderse al hablar; si oyes silencio, sube volumen.
 5. Si el chat dice `no pude hablar: …`, el motivo está ahí (autoplay, voces vacías, Edge, etc.). Vuelve a pulsar la ventana.
@@ -92,7 +92,7 @@ npm install
 npm run dist:win
 ```
 
-El setup queda en `dist/Jarvis-Setup-1.0.2.exe`. Para publicarlo, súbelo como asset de un GitHub Release. No lo dejes en el árbol de git.
+El setup queda en `dist/Jarvis-Setup-1.0.3.exe`. Para publicarlo, súbelo como asset de un GitHub Release. No lo dejes en el árbol de git.
 
 ## Variables de entorno
 

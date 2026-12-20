@@ -61,7 +61,8 @@ const llm = { apiKey: "", baseUrl: "", model: "" };
     memory,
   });
   assert.strictEqual(hello.intent, "hello");
-  assert.strictEqual(hello.reply, "Hello, Señor.");
+  assert.strictEqual(hello.reply, "Hola, Señor.");
+  assert.strictEqual(hello.language, "es");
 
   const holaJarvis = await handleTurn({
     text: "hola Jarvis",
@@ -82,7 +83,8 @@ const llm = { apiKey: "", baseUrl: "", model: "" };
     memory,
   });
   assert.strictEqual(jarvisHi.intent, "hello");
-  assert.strictEqual(jarvisHi.reply, "Hello, Señor.");
+  assert.strictEqual(jarvisHi.reply, "Hola, Señor.");
+  assert.strictEqual(jarvisHi.language, "es");
 
   const c = await handleTurn({
     text: "olvida Discord",

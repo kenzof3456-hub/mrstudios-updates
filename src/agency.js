@@ -56,6 +56,7 @@ function looksLikeCancel(raw) {
 
 let lastJob = null;
 let pendingDanger = null;
+let pendingAction = null;
 
 function setLastJob(job) {
   lastJob = job || null;
@@ -87,6 +88,34 @@ function consumeConfirm(raw) {
     pendingDanger = null;
     return { ...was, execute: true, confirmed: true };
   }
+  return null;
+}
+
+function setPendingAction(job) {
+  pendingAction = job || null;
+  return pendingAction;
+}
+
+function getPendingAction() {
+  return pendingAction;
+}
+
+function clearPendingAction() {
+  pendingAction = null;
+}
+
+function consumeActionConfirm(raw) {
+  if (!pendingAction) return null;
+  if (looksLikeCancel(raw)) {
+    pendingAction = null;
+    return { type: "action_cancel" };
+  }
+  if (looksLikeConfirm(raw)) {
+    const was = pendingAction;
+    pendingAction = null;
+    return { ...was, confirmed: true };
+  }
+  pendingAction = null;
   return null;
 }
 
@@ -235,6 +264,10 @@ module.exports = {
   getPendingDanger,
   clearPendingDanger,
   consumeConfirm,
+  setPendingAction,
+  getPendingAction,
+  clearPendingAction,
+  consumeActionConfirm,
   writeAll,
   runFile,
   looksLongRunning,

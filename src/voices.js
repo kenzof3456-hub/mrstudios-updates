@@ -63,9 +63,17 @@ function defaultVoiceChoice() {
   };
 }
 
+function isSpanishCatalogVoice(v) {
+  if (!v) return false;
+  if (v.engine === "openai") return true;
+  const blob = `${v.lang || ""} ${v.id || ""} ${v.label || ""} ${v.name || ""}`.toLowerCase();
+  if (/^en(-|_)|english/.test(String(v.lang || "").toLowerCase())) return false;
+  return /^es/i.test(String(v.lang || v.id || "")) || /spanish|español|es-/.test(blob);
+}
+
 function catalog(extra) {
   const extras = Array.isArray(extra) ? extra : [];
-  return [...EDGE_VOICES, ...OPENAI_VOICES, ...extras];
+  return [...EDGE_VOICES, ...OPENAI_VOICES, ...extras].filter(isSpanishCatalogVoice);
 }
 
 function celebrityQuery(query) {
@@ -141,6 +149,7 @@ module.exports = {
   OPENAI_VOICES,
   EDGE_VOICES,
   catalog,
+  isSpanishCatalogVoice,
   defaultVoiceChoice,
   resolveVoice,
   celebrityQuery,

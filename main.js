@@ -10,7 +10,7 @@ const { handleTurn, greeting } = require("./src/brain");
 const { isWindows } = require("./src/windows-apps");
 const { parseWake } = require("./src/wake");
 const { pickWakeLine, forSpeech, isEcho } = require("./src/spoken");
-const { isJunkStt, looksLikeHearing } = require("./src/intents");
+const { isJunkStt, looksLikeHearing, looksLikeHello } = require("./src/intents");
 const { loadSecrets, saveApiKey } = require("./src/secrets");
 const { cloudTts, sapiSpeak, edgeTts, listSapiVoices } = require("./src/tts");
 const { JARVIS_TTS } = require("./src/jarvis-voice");
@@ -98,10 +98,11 @@ app.whenReady().then(() => {
 
   const userData = app.getPath("userData");
   let profile = loadProfile(userData);
+  profile = { ...profile, language: "es", locale: "es-MX" };
   if (!profile.voice || !profile.voice.id) {
     profile = { ...profile, voice: defaultVoiceChoice() };
-    saveProfile(userData, profile);
   }
+  saveProfile(userData, profile);
   const memory = createMemory(path.join(userData, "memory.json"));
   const savedKey = loadSecrets(userData).openaiApiKey;
   const llm = {
@@ -125,17 +126,17 @@ app.whenReady().then(() => {
 
   let browserVoices = [];
 
-  function setLanguage(code) {
-    const language = String(code || "es");
-    if (profile.language === language) return;
-    profile = { ...profile, language, locale: localeFor(language) };
+  function setLanguage(_code) {
+    if (profile.language === "es" && profile.locale === "es-MX") return;
+    profile = { ...profile, language: "es", locale: "es-MX" };
     saveProfile(userData, profile);
   }
 
   function setVoice(choice) {
-    profile = { ...profile, voice: choice };
+    const next = ttsVoiceFor({ voice: choice });
+    profile = { ...profile, voice: next, language: "es", locale: "es-MX" };
     saveProfile(userData, profile);
-    memory.add(`para hablar usa ${choice.label} (${choice.engine})`);
+    memory.add(`para hablar usa ${next.label} (${next.engine})`);
     return profile.voice;
   }
 
@@ -148,7 +149,7 @@ app.whenReady().then(() => {
     return {
       code: Boolean(extra && extra.code),
       search: Boolean(extra && extra.search),
-      lang: profile.language || "es",
+      lang: "es",
       who: address(profile),
     };
   }
@@ -175,6 +176,7 @@ app.whenReady().then(() => {
       echo: isEcho(text, last),
       junk: isJunkStt(text),
       hearing: looksLikeHearing(text),
+      hello: looksLikeHello(text),
     };
   });
 
@@ -280,7 +282,7 @@ app.whenReady().then(() => {
           extraVoices: await extraVoices(),
           craftDir: path.join(userData, "craft"),
         }),
-        14000,
+        25000,
         { reply: "Tardé de más, Señor. Prueba otra vez o escribe.", intent: "timeout" }
       );
       if (result && result.reply) return result;
@@ -294,7 +296,7 @@ app.whenReady().then(() => {
     try {
       const audio = payload && payload.audio;
       if (!audio) return { ok: false, reason: "no-audio" };
-      const language = (payload && payload.language) || profile.locale || profile.language || "es";
+      const language = "es";
       if (llm.apiKey) {
         const whispered = await withTimeout(
           whisperTranscribe({
@@ -332,13 +334,13 @@ app.whenReady().then(() => {
 
   ipcMain.handle("jarvis:windows-listen", async (_e, seconds) => {
     try {
-      return await windowsDictation(seconds || 8, profile.locale || profile.language || "es");
+      return await windowsDictation(seconds || 8, "es");
     } catch (err) {
       return { ok: false, reason: err.message || "windows-stt" };
     }
   });
 
-  ipcMain.handle("jarvis:wake-line", () => pickWakeLine(profile.language || "es"));
+  ipcMain.handle("jarvis:wake-line", () => pickWakeLine("es"));
 
   ipcMain.handle("jarvis:parse-wake", (_e, text) => parseWake(text));
 
@@ -352,7 +354,7 @@ app.whenReady().then(() => {
       if (audio) return { method: "cloud", audio, voice: choice.id, spoken };
     }
     if (choice.engine === "browser") {
-      return { method: "browser", voice: choice.id, lang: choice.lang || "es-ES", spoken };
+      return { method: "browser", voice: choice.id, lang: "es-ES", spoken };
     }
     if (choice.engine === "sapi") {
       return { method: "local", sapiVoice: choice.id, spoken };

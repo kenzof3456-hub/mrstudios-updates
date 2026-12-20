@@ -7,6 +7,7 @@ const {
   isWipe,
   isDestructive,
   clearPendingDanger,
+  clearPendingAction,
   executeLast,
 } = require("./agency");
 const { detectIntent } = require("./intents");
@@ -77,6 +78,49 @@ clearPendingDanger();
     craftDir,
   });
   assert.strictEqual(wipe.intent, "agency_refuse");
+
+  clearPendingAction();
+  const openAsk = await handleTurn({
+    text: "abre chrome",
+    history: [],
+    profile,
+    llm,
+    memory,
+    craftDir,
+  });
+  assert.strictEqual(openAsk.intent, "action_ask");
+  assert.match(openAsk.reply, /Señor, ¿quiere que abra chrome/i);
+  assert.ok(openAsk.awaitConfirm);
+  const openNo = await handleTurn({
+    text: "no",
+    history: [],
+    profile,
+    llm,
+    memory,
+    craftDir,
+  });
+  assert.strictEqual(openNo.intent, "action_cancel");
+  assert.match(openNo.reply, /No lo hago/);
+
+  const openAsk2 = await handleTurn({
+    text: "abre chrome",
+    history: [],
+    profile,
+    llm,
+    memory,
+    craftDir,
+  });
+  assert.strictEqual(openAsk2.intent, "action_ask");
+  const openYes = await handleTurn({
+    text: "sí",
+    history: [],
+    profile,
+    llm,
+    memory,
+    craftDir,
+  });
+  assert.strictEqual(openYes.intent, "open_app");
+  assert.match(openYes.reply, /chrome|Windows|Señor/i);
 
   const delAsk = await handleTurn({
     text: "borra el archivo discord_bot.js",

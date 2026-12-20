@@ -2,7 +2,14 @@ const { parseSendMessage } = require("./send-parse");
 const { parseVoiceCommand } = require("./voices");
 const { looksLikeCraft, looksLikeSaveCode } = require("./craft");
 const { looksLikeTv } = require("./tv");
-const { peelDoIt, isWipe, isDestructive, consumeConfirm, setPendingDanger } = require("./agency");
+const {
+  peelDoIt,
+  isWipe,
+  isDestructive,
+  consumeConfirm,
+  consumeActionConfirm,
+  setPendingDanger,
+} = require("./agency");
 
 function normalize(text) {
   return String(text || "")
@@ -26,7 +33,7 @@ function looksLikeHello(raw) {
     .replace(/\b(oye|hey|ok|okay|eh|buenas|jarvis|senor)\b/g, " ")
     .replace(/[\s,.:\-!?]+/g, " ")
     .trim();
-  return /^(hola|hello|hi)$/.test(core);
+  return /^(hola+|hello+|hi+|ola|holi|hey)$/.test(core);
 }
 
 function looksLikeHearing(raw) {
@@ -81,7 +88,6 @@ function isJunkStt(raw) {
     "a",
   ]);
   if (tokens.length <= 3 && tokens.every((tok) => filler.has(tok) || tok.length === 1)) return true;
-  if (letters.length < 4 && tokens.length === 1) return true;
   const englishBabble = new Set(["the", "a", "an", "and", "to", "of", "in", "on", "it", "is", "i", "you"]);
   if (tokens.length >= 3 && tokens.every((tok) => englishBabble.has(tok) || tok.length === 1)) return true;
   return false;
@@ -247,6 +253,8 @@ function detectCore(raw) {
 function detectIntent(raw) {
   const confirmed = consumeConfirm(raw);
   if (confirmed) return confirmed;
+  const action = consumeActionConfirm(raw);
+  if (action) return action;
 
   if (isWipe(raw)) {
     return { type: "agency_refuse", query: String(raw).trim() };
