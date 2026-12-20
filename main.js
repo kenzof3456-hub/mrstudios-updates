@@ -314,6 +314,10 @@ app.whenReady().then(() => {
       if (isWindows) {
         const buf = Buffer.from(String(audio), "base64");
         if (!buf.length) return { ok: false, reason: "no-audio" };
+        const mime = String((payload && payload.mime) || "");
+        if (mime && !/wav/i.test(mime) && buf.slice(0, 4).toString("ascii") !== "RIFF") {
+          return { ok: false, reason: "bad-audio" };
+        }
         const wavPath = path.join(userData, "last-stt.wav");
         fs.writeFileSync(wavPath, buf);
         const local = await withTimeout(

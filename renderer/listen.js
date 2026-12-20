@@ -124,10 +124,10 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
     try {
       wav = await blobToWavBlob(blob);
     } catch {
-      wav = blob;
+      return { ok: false, reason: "bad-audio" };
     }
     const b64 = await blobToBase64(wav);
-    const lang = window.__jarvisSttLang || "es-MX";
+    const lang = "es-MX";
     const res = await Promise.race([
       window.jarvis.transcribe(b64, wav.type || "audio/wav", lang),
       new Promise((r) => setTimeout(() => r({ ok: false, reason: "timeout" }), 14000)),
@@ -141,12 +141,7 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
   }
 
   async function openMic() {
-    try {
-      return await navigator.mediaDevices.getUserMedia({ audio: audioConstraint() });
-    } catch (err) {
-      if (!window.__jarvisMicId) throw err;
-      return navigator.mediaDevices.getUserMedia({ audio: true });
-    }
+    return navigator.mediaDevices.getUserMedia({ audio: audioConstraint() });
   }
 
   function pickMime() {
@@ -223,6 +218,7 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
               const why = (heard && heard.reason) || "empty";
               if (why === "no-audio") onError("sin-audio");
               else if (why === "no-key") onError("sin-clave");
+              else if (why === "not-spanish" || why === "bad-audio") onFinal("", { empty: true, unclear: true, reason: why });
               else onFinal("", { empty: true, reason: why });
             }
           } else {
@@ -284,7 +280,7 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
     const Engine = SpeechEngine();
     if (!Engine) return false;
     rec = new Engine();
-    rec.lang = /es/i.test(window.__jarvisSttLang || "") ? "es-MX" : window.__jarvisSttLang || "es-MX";
+    rec.lang = "es-MX";
     rec.continuous = true;
     rec.interimResults = true;
     rec.onresult = (event) => {
@@ -343,7 +339,7 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
       captureLoop();
       return;
     }
-    if (st.isWindows && window.jarvis.windowsListen) {
+    if (st.isWindows && window.jarvis.windowsListen && !window.__jarvisMicId) {
       engine = "windows-live";
       setEar("OÍDO ON · windows");
       windowsLiveLoop();

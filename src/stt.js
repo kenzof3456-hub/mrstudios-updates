@@ -28,20 +28,30 @@ function whisperLow(json) {
   return false;
 }
 
-function whisperTranscribe({ apiKey, baseUrl, audio, mime, filename, language }) {
+function whisperLanguageIsSpanish(json) {
+  const lang = String((json && json.language) || "")
+    .trim()
+    .toLowerCase();
+  if (!lang) return true;
+  return lang === "es" || lang === "spanish" || lang.startsWith("es-");
+}
+
+function whisperTranscribe({ apiKey, baseUrl, audio, mime, filename }) {
   if (!apiKey || !audio || !audio.length) {
     return Promise.resolve({ ok: false, reason: "no-audio" });
   }
   const root = (baseUrl || "https://api.openai.com/v1").replace(/\/$/, "");
   const url = new URL(`${root}/audio/transcriptions`);
   const buf = Buffer.isBuffer(audio) ? audio : Buffer.from(audio, "base64");
-  const name = filename || "speech.webm";
-  const type = mime || "audio/webm";
+  const name = filename || "speech.wav";
+  const type = mime || "audio/wav";
   const boundary = "----jarvisStt" + Date.now().toString(16);
   const lang = "es";
+  const prompt = "Transcripción literal en español. No traduzcas. No inventes palabras.";
   const head =
     `--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n` +
     `--${boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\n${lang}\r\n` +
+    `--${boundary}\r\nContent-Disposition: form-data; name="prompt"\r\n\r\n${prompt}\r\n` +
     `--${boundary}\r\nContent-Disposition: form-data; name="response_format"\r\n\r\nverbose_json\r\n` +
     `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${type}\r\n\r\n`;
   const tail = `\r\n--${boundary}--\r\n`;
@@ -72,11 +82,16 @@ function whisperTranscribe({ apiKey, baseUrl, audio, mime, filename, language })
           try {
             const json = JSON.parse(raw);
             const text = String(json.text || "").trim();
+            if (!whisperLanguageIsSpanish(json)) {
+              resolve({ ok: false, reason: "not-spanish", text: "" });
+              return;
+            }
             const low = whisperLow(json);
             resolve({
               ok: Boolean(text),
               text,
               low,
+              language: "es",
               confidence: whisperConfidence(json),
               reason: text ? "whisper" : "empty",
             });
@@ -97,24 +112,7 @@ function whisperTranscribe({ apiKey, baseUrl, audio, mime, filename, language })
 }
 
 function spanishFirstCultures(_language) {
-  return ["es-MX", "es-ES", "es-US"];
-}
-
-function greetingGrammarPs() {
-  return `
-$choices = New-Object System.Speech.Recognition.Choices
-@(
-  'hola','hello','hi','ola','holi','buenas',
-  'hola jarvis','hello jarvis','jarvis hola','jarvis hello','jarvis',
-  'me escuchas','me oyes','estas ahi',
-  'como estas','que haces','que hora es'
-) | ForEach-Object { [void]$choices.Add($_) }
-$gb = New-Object System.Speech.Recognition.GrammarBuilder
-$gb.Culture = $eng.RecognizerInfo.Culture
-$gb.Append($choices)
-$eng.UnloadAllGrammars()
-$eng.LoadGrammar((New-Object System.Speech.Recognition.Grammar $gb))
-`;
+  return ["es-MX", "es-ES"];
 }
 
 function runWindowsSpeech(script, timeoutMs) {
@@ -132,15 +130,15 @@ function runWindowsSpeech(script, timeoutMs) {
           return;
         }
         const text = String(stdout || "").trim();
-        resolve({ ok: Boolean(text), text, reason: text ? "windows" : "empty" });
+        resolve({ ok: Boolean(text), text, language: "es", reason: text ? "windows" : "empty" });
       }
     );
   });
 }
 
-function windowsDictation(seconds = 8, language = "es") {
+function windowsDictation(seconds = 8, _language = "es") {
   const wait = Math.max(3, Math.min(20, Number(seconds) || 8));
-  const cultures = spanishFirstCultures(language)
+  const cultures = spanishFirstCultures()
     .map((c) => `'${c}'`)
     .join(",");
   const script = `
@@ -154,13 +152,7 @@ foreach ($c in @(${cultures})) {
     break
   } catch { $eng = $null }
 }
-if (-not $eng) {
-  try {
-    $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine
-    $eng.SetInputToDefaultAudioDevice()
-    $eng.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
-  } catch { '' ; exit 0 }
-}
+if (-not $eng) { '' ; exit 0 }
 $r = $eng.Recognize([TimeSpan]::FromSeconds(${wait}))
 if ($r -and $r.Text) { $r.Text } else { '' }
 `;
@@ -179,19 +171,14 @@ foreach ($c in @(${cultures})) {
     break
   } catch { $eng = $null }
 }
-if (-not $eng) {
-  try {
-    $eng = New-Object System.Speech.Recognition.SpeechRecognitionEngine
-    $eng.SetInputToWaveFile('${safe}')
-  } catch { '' ; exit 0 }
-}
+if (-not $eng) { '' ; exit 0 }
 `;
 }
 
-function windowsTranscribeFile(filePath, language = "es") {
+function windowsTranscribeFile(filePath, _language = "es") {
   if (!filePath) return Promise.resolve({ ok: false, reason: "no-audio" });
   const safe = String(filePath).replace(/'/g, "''");
-  const cultures = spanishFirstCultures(language)
+  const cultures = spanishFirstCultures()
     .map((c) => `'${c}'`)
     .join(",");
   const dictation = `
@@ -205,21 +192,7 @@ while ($true) {
 }
 ($parts -join ' ').Trim()
 `;
-  const greet = `
-${windowsEngineOpenPs(safe, cultures)}
-${greetingGrammarPs()}
-$r = $eng.Recognize()
-if ($r -and $r.Text) { $r.Text } else { '' }
-`;
-  return runWindowsSpeech(dictation, 16000).then(async (local) => {
-    const { isJunkStt, looksLikeHello } = require("./intents");
-    if (local && local.ok && local.text && (looksLikeHello(local.text) || !isJunkStt(local.text))) {
-      return local;
-    }
-    const hit = await runWindowsSpeech(greet, 12000);
-    if (hit && hit.ok && hit.text) return hit;
-    return local && local.reason ? local : { ok: false, reason: "empty" };
-  });
+  return runWindowsSpeech(dictation, 16000);
 }
 
 module.exports = {
@@ -228,4 +201,6 @@ module.exports = {
   windowsTranscribeFile,
   whisperLow,
   whisperConfidence,
+  whisperLanguageIsSpanish,
+  spanishFirstCultures,
 };

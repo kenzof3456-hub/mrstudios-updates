@@ -82,7 +82,7 @@ assert.strictEqual(
 const app = fs.readFileSync(path.join(__dirname, "..", "renderer", "app.js"), "utf8");
 const html = fs.readFileSync(path.join(__dirname, "..", "renderer", "index.html"), "utf8");
 const listen = fs.readFileSync(path.join(__dirname, "..", "renderer", "listen.js"), "utf8");
-assert.match(app, /EAR_RESUME_MS = 800/);
+assert.match(app, /EAR_RESUME_MS = 1200/);
 assert.match(app, /listener.pause/);
 assert.match(app, /Te oí:/);
 assert.match(listen, /Te oí:/);

@@ -102,6 +102,8 @@ assert.match(fs.readFileSync(path.join(root, "src", "route.js"), "utf8"), /qué 
 assert.match(fs.readFileSync(path.join(root, "src", "brain.js"), "utf8"), /¿quiere que abra/);
 assert.match(fs.readFileSync(path.join(root, "src", "messenger.js"), "utf8"), /¿quiere que se lo envíe/);
 assert.match(app, /hello/);
-assert.match(fs.readFileSync(path.join(root, "src", "stt.js"), "utf8"), /hola/);
+assert.match(fs.readFileSync(path.join(root, "src", "stt.js"), "utf8"), /es-MX/);
+assert.doesNotMatch(fs.readFileSync(path.join(root, "src", "stt.js"), "utf8"), /greetingGrammarPs|hello jarvis/);
+assert.doesNotMatch(fs.readFileSync(path.join(root, "renderer", "listen.js"), "utf8"), /getUserMedia\(\{ audio: true \}\)/);
 
 console.log("mustship ok");

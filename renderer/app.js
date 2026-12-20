@@ -38,7 +38,7 @@ let skipEarToggle = 0;
 let turnBusy = false;
 let needWake = true;
 let unmuteTimer = 0;
-const EAR_RESUME_MS = 800;
+const EAR_RESUME_MS = 1200;
 let toldNoKey = false;
 let lastEarSpeak = 0;
 const sendQueue = [];
@@ -190,7 +190,7 @@ async function onUserUnlock(ev) {
   }
 }
 
-function enqueueSend(text) {
+function enqueueSend(text, opts) {
   const trimmed = (text || "").trim();
   const withFile = Boolean(pendingAttach);
   if (!trimmed && !withFile) return;
@@ -203,7 +203,12 @@ function enqueueSend(text) {
     input.disabled = false;
   }
   if (sendBtn) sendBtn.disabled = false;
-  sendQueue.push({ spoken, useAttach, attachName });
+  sendQueue.push({
+    spoken,
+    useAttach,
+    attachName,
+    lowConfidence: Boolean(opts && opts.lowConfidence),
+  });
   pumpTurns();
 }
 
@@ -236,7 +241,10 @@ async function runTurn(job) {
   try {
     res =
       (await Promise.race([
-        window.jarvis.chat(spoken, history.slice(0, -1), { useAttach: job.useAttach }),
+        window.jarvis.chat(spoken, history.slice(0, -1), {
+          useAttach: job.useAttach,
+          lowConfidence: Boolean(job.lowConfidence),
+        }),
         new Promise((r) => setTimeout(() => r(hung), 25000)),
       ])) || hung;
   } catch (err) {
@@ -262,7 +270,7 @@ async function runTurn(job) {
 }
 
 async function sayRepeat() {
-  const line = "¿puedes repetir?";
+  const line = "¿Puedes repetir en español, Señor?";
   addMsg("jarvis", line);
   history.push({ role: "assistant", content: line });
   await talk(line);
@@ -272,11 +280,15 @@ async function onHeard(finalText, meta) {
   if (speaking || window.__jarvisMuteEar) return;
   const heard = String(finalText || "").trim();
   if (!heard) {
-    if (meta && meta.empty) await speakEarIssue("No te entendí, Señor. ¿Puedes repetir?");
+    if (meta && meta.empty) await speakEarIssue("No te entendí, Señor. ¿Puedes repetir en español?");
     return;
   }
   const live = document.getElementById("live-words");
   if (live) live.textContent = "Te oí: " + heard;
+  if (looksLikeEnglishTranscript(heard)) {
+    await speakEarIssue("Te oí en otro idioma, Señor. ¿Puedes repetirlo en español?");
+    return;
+  }
   const low = Boolean(meta && meta.low);
   let echo = false;
   let junk = false;
@@ -311,13 +323,13 @@ async function onHeard(finalText, meta) {
   if (hello) {
     needWake = false;
     awaitCommand = false;
-    enqueueSend(parsed.woke && parsed.rest ? parsed.rest : heard);
+    enqueueSend(parsed.woke && parsed.rest ? parsed.rest : heard, { lowConfidence: low });
     return;
   }
   if (hearing && !low) {
     needWake = false;
     awaitCommand = false;
-    enqueueSend(parsed.woke && parsed.rest ? parsed.rest : heard);
+    enqueueSend(parsed.woke && parsed.rest ? parsed.rest : heard, { lowConfidence: low });
     return;
   }
   if (low || junk || restJunk) {
@@ -333,7 +345,7 @@ async function onHeard(finalText, meta) {
       needWake = false;
       awaitCommand = false;
       applyOrb();
-      enqueueSend(parsed.rest);
+      enqueueSend(parsed.rest, { lowConfidence: low });
     } else {
       await talk(line, { keepArmed: true });
       awaitCommand = true;
@@ -347,8 +359,29 @@ async function onHeard(finalText, meta) {
     awaitCommand = false;
     needWake = false;
     applyOrb();
-    enqueueSend(heard);
+    enqueueSend(heard, { lowConfidence: low });
   }
+}
+
+function looksLikeEnglishTranscript(text) {
+  const t = String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim();
+  if (!t) return false;
+  if (/^(hola|hello|hi|hey)(\s+jarvis)?$/.test(t) || /^(jarvis\s+)?(hola|hello|hi)$/.test(t)) return false;
+  const tokens = t.split(/[^a-z]+/).filter((w) => w.length > 1);
+  if (tokens.length < 2) return false;
+  const en = new Set(["the", "and", "you", "what", "is", "are", "this", "that", "have", "for", "with", "please", "open", "close", "time", "who", "how", "why", "can", "will", "just", "about", "from", "they", "your"]);
+  const es = new Set(["que", "los", "las", "una", "por", "para", "con", "este", "esta", "abre", "cierra", "hora", "quien", "como", "estas", "hola", "busca", "manda"]);
+  let enHits = 0;
+  let esHits = 0;
+  for (const w of tokens) {
+    if (en.has(w)) enHits += 1;
+    if (es.has(w)) esHits += 1;
+  }
+  return enHits >= 2 && enHits > esHits;
 }
 
 window.__jarvisHeard = onHeard;
@@ -392,13 +425,7 @@ async function armMic() {
   }
   try {
     const audio = window.jarvisAudioConstraint ? window.jarvisAudioConstraint() : true;
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio });
-    } catch (err) {
-      if (!window.__jarvisMicId) throw err;
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio });
     stream.getTracks().forEach((t) => t.stop());
     hideMicHint();
     fillMics().catch(() => {});
