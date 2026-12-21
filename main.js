@@ -12,7 +12,7 @@ const { parseWake } = require("./src/wake");
 const { pickWakeLine, forSpeech, isEcho } = require("./src/spoken");
 const { isJunkStt, looksLikeHearing, looksLikeHello } = require("./src/intents");
 const { loadSecrets, saveApiKey } = require("./src/secrets");
-const { cloudTts, sapiSpeak, edgeTts, listSapiVoices } = require("./src/tts");
+const { cloudTts, sapiSpeak, stopSapi, edgeTts, listSapiVoices } = require("./src/tts");
 const { JARVIS_TTS } = require("./src/jarvis-voice");
 const { catalog, defaultVoiceChoice } = require("./src/voices");
 const { localeFor, ttsVoiceFor } = require("./src/lang");
@@ -390,6 +390,11 @@ app.whenReady().then(() => {
     const opts = speechOpts(typeof payload === "object" ? payload : null);
     const spoken = forSpeech(text, opts);
     return sapiSpeak(spoken, voiceName, { code: true });
+  });
+
+  ipcMain.handle("jarvis:stop-speech", () => {
+    stopSapi();
+    return { ok: true };
   });
 
   createWindow();

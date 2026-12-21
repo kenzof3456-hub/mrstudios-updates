@@ -13,6 +13,9 @@ const SILENT =
 
 let audioCtx = null;
 let unlocked = false;
+let speakGen = 0;
+let mediaSource = null;
+let activeStopMonitor = null;
 
 function voiceEl() {
   let el = document.getElementById("jarvis-voice");
@@ -115,10 +118,17 @@ function monitorElement(audio, onLevel) {
   const ctx = ensureCtx();
   if (!onLevel || !ctx || ctx.state !== "running") return () => {};
   try {
-    const src = ctx.createMediaElementSource(audio);
+    if (!mediaSource) {
+      mediaSource = ctx.createMediaElementSource(audio);
+    }
     const an = ctx.createAnalyser();
     an.fftSize = 512;
-    src.connect(an);
+    try {
+      mediaSource.disconnect();
+    } catch {
+      /* first connect */
+    }
+    mediaSource.connect(an);
     an.connect(ctx.destination);
     const time = new Uint8Array(an.fftSize);
     const spec = new Uint8Array(an.frequencyBinCount);
@@ -146,6 +156,40 @@ function monitorElement(audio, onLevel) {
     return () => cancelAnimationFrame(raf);
   } catch {
     return () => {};
+  }
+}
+
+async function stopSpeaking() {
+  speakGen += 1;
+  if (activeStopMonitor) {
+    try {
+      activeStopMonitor();
+    } catch {
+      /* ignore */
+    }
+    activeStopMonitor = null;
+  }
+  const el = document.getElementById("jarvis-voice");
+  if (el) {
+    try {
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+    } catch {
+      /* ignore */
+    }
+  }
+  try {
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+  } catch {
+    /* ignore */
+  }
+  if (window.jarvis && window.jarvis.stopSpeech) {
+    try {
+      await window.jarvis.stopSpeech();
+    } catch {
+      /* ignore */
+    }
   }
 }
 
@@ -239,8 +283,13 @@ function playBase64Mp3(b64, onLevel) {
       const ctx = ensureCtx();
       const graphOk = ctx && ctx.state === "running";
       const stopMon = graphOk ? monitorElement(audio, onLevel) : fakeEnvelope("mp3", onLevel);
+      activeStopMonitor = stopMon;
+      const gen = speakGen;
+      let halt = 0;
       const done = (ok, error) => {
+        if (halt) clearInterval(halt);
         stopMon();
+        if (activeStopMonitor === stopMon) activeStopMonitor = null;
         URL.revokeObjectURL(url);
         if (onLevel) onLevel(0, 0);
         resolve({ ok, error: ok ? "" : error || "audio.play falló" });
@@ -249,8 +298,26 @@ function playBase64Mp3(b64, onLevel) {
       audio.onerror = () => done(false, "elemento <audio> error");
       const playp = audio.play();
       if (playp && playp.then) {
-        playp.catch((err) => done(false, err && err.name === "NotAllowedError" ? "autoplay bloqueado — pulsa Oído o la ventana" : (err && err.message) || "play rechazado"));
+        playp.catch((err) => {
+          try {
+            audio.pause();
+          } catch {
+            /* ignore */
+          }
+          done(false, err && err.name === "NotAllowedError" ? "autoplay bloqueado — pulsa Oído o la ventana" : (err && err.message) || "play rechazado");
+        });
       }
+      halt = setInterval(() => {
+        if (gen !== speakGen) {
+          clearInterval(halt);
+          try {
+            audio.pause();
+          } catch {
+            /* ignore */
+          }
+          done(false, "stopped");
+        }
+      }, 80);
     } catch (err) {
       resolve({ ok: false, error: err.message || "mp3 inválido" });
     }
@@ -258,22 +325,29 @@ function playBase64Mp3(b64, onLevel) {
 }
 
 async function speakOut(text, onLevel, opts) {
+  await stopSpeaking();
+  const gen = speakGen;
   await unlockAudio();
   await waitVoices();
+  if (gen !== speakGen) return { ok: false, method: "none", error: "stopped", spoken: text };
   const plan =
     (await window.jarvis.speakPlan({
       text,
       code: Boolean(opts && opts.code),
       search: Boolean(opts && opts.search),
     })) || {};
+  if (gen !== speakGen) return { ok: false, method: "none", error: "stopped", spoken: text };
   const spoken = (plan && plan.spoken) || text;
   if ((plan.method === "cloud" || plan.method === "edge") && plan.audio) {
     const played = await playBase64Mp3(plan.audio, onLevel);
+    if (gen !== speakGen) return { ok: false, method: "none", error: "stopped", spoken };
     if (played.ok) return { ok: true, method: plan.method, spoken };
+    await stopSpeaking();
   }
   if (plan.method === "browser") {
     const local = await speakBrowser(spoken, onLevel, plan);
     if (local.ok) return { ...local, spoken };
+    return { ok: false, method: "none", error: local.error || "speechSynthesis falló", spoken };
   }
   if (window.__jarvisIsWindows || plan.method === "local") {
     const stop = fakeEnvelope(spoken, onLevel);
@@ -282,13 +356,11 @@ async function speakOut(text, onLevel, opts) {
       search: Boolean(opts && opts.search),
     });
     stop();
+    if (gen !== speakGen) return { ok: false, method: "none", error: "stopped", spoken };
     if (sapi && sapi.ok) return { ok: true, method: "sapi", spoken };
-    if (sapi && sapi.reason && sapi.reason !== "not-windows") {
-      const local = await speakBrowser(spoken, onLevel, plan);
-      if (local.ok) return { ...local, spoken };
-      return { ok: false, method: "none", error: "SAPI: " + sapi.reason, spoken };
-    }
+    await stopSpeaking();
   }
+  if (gen !== speakGen) return { ok: false, method: "none", error: "stopped", spoken };
   const local = await speakBrowser(spoken, onLevel, plan);
   if (local.ok) return { ...local, spoken };
   return {
@@ -300,6 +372,7 @@ async function speakOut(text, onLevel, opts) {
 }
 
 window.speakOut = speakOut;
+window.stopSpeaking = stopSpeaking;
 window.waitVoices = waitVoices;
 window.unlockAudio = unlockAudio;
 window.pickJarvisVoice = pickJarvisVoice;

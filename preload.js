@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("jarvis", {
   speakPlan: (payload) => ipcRenderer.invoke("jarvis:speak", payload),
   sapi: (text, voice, extra) =>
     ipcRenderer.invoke("jarvis:sapi", { text, voice, ...(extra || {}) }),
+  stopSpeech: () => ipcRenderer.invoke("jarvis:stop-speech"),
   transcribe: (audio, mime, language) =>
     ipcRenderer.invoke("jarvis:transcribe", { audio, mime, language }),
   windowsListen: (seconds) => ipcRenderer.invoke("jarvis:windows-listen", seconds),

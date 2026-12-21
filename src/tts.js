@@ -1,6 +1,18 @@
 const https = require("https");
 const { URL } = require("url");
 const { execFile } = require("child_process");
+
+let sapiChild = null;
+
+function stopSapi() {
+  if (!sapiChild) return;
+  try {
+    sapiChild.kill();
+  } catch {
+    /* already gone */
+  }
+  sapiChild = null;
+}
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -138,13 +150,18 @@ if (-not $picked) {
 }
 $s.Speak('${spoken.slice(0, 1500)}')
 `;
+  stopSapi();
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       "powershell.exe",
       ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-      { windowsHide: true, timeout: 12000 },
-      (err) => resolve({ ok: !err, reason: err ? err.message : "sapi" })
+      { windowsHide: true, timeout: 20000 },
+      (err) => {
+        if (sapiChild === child) sapiChild = null;
+        resolve({ ok: !err, reason: err ? err.message : "sapi" });
+      }
     );
+    sapiChild = child;
   });
 }
 
@@ -190,4 +207,4 @@ $s.GetInstalledVoices() | ForEach-Object {
   });
 }
 
-module.exports = { cloudTts, edgeTts, sapiSpeak, listSapiVoices };
+module.exports = { cloudTts, edgeTts, sapiSpeak, stopSapi, listSapiVoices };

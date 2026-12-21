@@ -1,7 +1,7 @@
 {
   "name": "jarvis",
   "productName": "Jarvis",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Jarvis — asistente de escritorio para Señor (Luis) en Windows",
   "main": "main.js",
   "author": "MRstudios",

@@ -144,38 +144,52 @@ async function speakEarIssue(line) {
   await talk(line);
 }
 
+let talkGen = 0;
+let lastTalkLine = "";
+let lastTalkAt = 0;
+
 async function talk(text, opts) {
   const line = String(text || "").trim();
   if (!line) return;
+  if (line === lastTalkLine && Date.now() - lastTalkAt < 2500) return;
+  const my = ++talkGen;
+  lastTalkLine = line;
+  lastTalkAt = Date.now();
   muteEar();
   window.__jarvisLastSpoken = line;
+  if (window.stopSpeaking) await window.stopSpeaking();
+  if (my !== talkGen) return;
   if (window.unlockAudio) await window.unlockAudio();
   setTalking(true);
   try {
     const result = await Promise.race([
       window.speakOut(line, (amp, freq) => window.orbSetLevel && window.orbSetLevel(amp, freq), opts),
-      new Promise((r) => setTimeout(() => r({ ok: false, error: "tts-timeout" }), 12000)),
+      new Promise((r) => setTimeout(() => r({ ok: false, error: "tts-timeout" }), 28000)),
     ]);
+    if (result && result.error === "tts-timeout" && window.stopSpeaking) {
+      await window.stopSpeaking();
+    }
+    if (my !== talkGen) return;
     if (result && result.spoken) window.__jarvisLastSpoken = result.spoken;
     const ok = result && (result.ok === true || typeof result === "string" && result !== "none");
-    if (!ok) {
+    if (!ok && result && result.error !== "stopped") {
       const reason = (result && result.error) || "sin motor de voz";
-      retrySpeak = line;
       addMsg("jarvis", "no pude hablar: " + reason);
-    } else {
-      retrySpeak = "";
     }
+    retrySpeak = "";
   } finally {
-    setTalking(false);
-    if (!(opts && opts.keepArmed) && voiceMode !== "always") {
-      needWake = true;
-      awaitCommand = false;
+    if (my === talkGen) {
+      setTalking(false);
+      if (!(opts && opts.keepArmed) && voiceMode !== "always") {
+        needWake = true;
+        awaitCommand = false;
+      }
+      if (voiceMode === "always") {
+        needWake = false;
+      }
+      scheduleUnmute();
+      applyOrb();
     }
-    if (voiceMode === "always") {
-      needWake = false;
-    }
-    scheduleUnmute();
-    applyOrb();
   }
 }
 
@@ -186,11 +200,6 @@ async function onUserUnlock(ev) {
   }
   if (window.unlockAudio) window.unlockAudio().catch(() => {});
   if (earWanted) enableEar().catch(() => {});
-  if (retrySpeak && !speaking && !turnBusy) {
-    const line = retrySpeak;
-    retrySpeak = "";
-    talk(line).catch(() => {});
-  }
 }
 
 function enqueueSend(text, opts) {
@@ -469,13 +478,7 @@ async function enableEar() {
         },
         onError: onListenError,
         onStatus: (line) => {
-          if (line) {
-            addMsg("jarvis", line);
-            if (!toldNoKey) {
-              toldNoKey = true;
-              speakEarIssue(line).catch(() => {});
-            }
-          }
+          if (line) addMsg("jarvis", line);
         },
       });
     }
@@ -612,7 +615,6 @@ async function boot() {
     await fillVoices();
     await fillMics();
     addMsg("jarvis", s.greeting);
-    retrySpeak = s.greeting;
     talk(s.greeting).catch(() => {});
   } catch (err) {
     addMsg("jarvis", "No pude iniciar el núcleo: " + err.message);
@@ -629,7 +631,6 @@ async function boot() {
       if (!toldNoKey && line) {
         toldNoKey = true;
         addMsg("jarvis", line);
-        speakEarIssue(line).catch(() => {});
       }
     },
   });
