@@ -175,6 +175,41 @@ if (-not $eng) { '' ; exit 0 }
 `;
 }
 
+function windowsSpeechStatus() {
+  if (process.platform !== "win32") {
+    return Promise.resolve({ ok: false, spanish: false, cultures: [], reason: "not-windows" });
+  }
+  const script = `
+Add-Type -AssemblyName System.Speech
+$names = @()
+try {
+  foreach ($r in [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()) {
+    $names += $r.Culture.Name
+  }
+} catch {}
+($names -join ',')
+`;
+  return new Promise((resolve) => {
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+      { windowsHide: true, timeout: 8000 },
+      (err, stdout) => {
+        if (err) {
+          resolve({ ok: false, spanish: false, cultures: [], reason: err.message });
+          return;
+        }
+        const cultures = String(stdout || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const spanish = cultures.some((c) => /^es\b/i.test(c) || /^es-/i.test(c));
+        resolve({ ok: true, spanish, cultures, reason: spanish ? "windows-es" : "no-spanish-speech" });
+      }
+    );
+  });
+}
+
 function windowsTranscribeFile(filePath, _language = "es") {
   if (!filePath) return Promise.resolve({ ok: false, reason: "no-audio" });
   const safe = String(filePath).replace(/'/g, "''");
@@ -199,6 +234,7 @@ module.exports = {
   whisperTranscribe,
   windowsDictation,
   windowsTranscribeFile,
+  windowsSpeechStatus,
   whisperLow,
   whisperConfidence,
   whisperLanguageIsSpanish,

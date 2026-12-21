@@ -1,18 +1,20 @@
 {
   "name": "jarvis",
   "productName": "Jarvis",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Jarvis — asistente de escritorio para Señor (Luis) en Windows",
   "main": "main.js",
   "author": "MRstudios",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "fetch:stt": "node scripts/fetch-stt.js",
     "test": "node src/intents.test.js && node src/memory.test.js && node src/brain.memory.test.js && node src/wake.test.js && node src/sight.test.js && node src/send-parse.test.js && node src/messenger.test.js && node src/attach.test.js && node src/jarvis-voice.test.js && node src/voices.test.js && node src/lang.test.js && node src/craft.test.js && node src/agency.test.js && node src/profile.test.js && node src/faces.test.js && node src/mustship.test.js && node src/tv.test.js && node src/plan.test.js && node src/brain.llm.test.js && node src/search.test.js && node src/stt.test.js && node src/ear.test.js && node src/secrets.test.js && node src/route.test.js",
-    "dist:win": "electron-builder --win nsis --x64"
+    "dist:win": "node scripts/fetch-stt.js && electron-builder --win nsis --x64"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
+    "koffi": "^2.16.4",
     "node-edge-tts": "^1.2.10"
   },
   "devDependencies": {
@@ -31,6 +33,19 @@
       "renderer/**/*",
       "src/**/*",
       "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/koffi/**"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/vosk/vosk-model-small-es-0.42",
+        "to": "vosk/vosk-model-small-es-0.42"
+      },
+      {
+        "from": "vendor/vosk/win",
+        "to": "vosk/win"
+      }
     ],
     "win": {
       "target": [

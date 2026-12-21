@@ -10,10 +10,6 @@ function setLive(text) {
   if (cap && text) cap.textContent = text;
 }
 
-function SpeechEngine() {
-  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
-}
-
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -25,17 +21,6 @@ function blobToBase64(blob) {
     reader.onerror = () => reject(new Error("read-audio"));
     reader.readAsDataURL(blob);
   });
-}
-
-function rmsOf(analyser) {
-  const buf = new Uint8Array(analyser.fftSize);
-  analyser.getByteTimeDomainData(buf);
-  let s = 0;
-  for (let i = 0; i < buf.length; i++) {
-    const v = (buf[i] - 128) / 128;
-    s += v * v;
-  }
-  return Math.sqrt(s / buf.length);
 }
 
 function encodeWav(samples, sampleRate) {
@@ -65,39 +50,33 @@ function encodeWav(samples, sampleRate) {
   return buffer;
 }
 
-function resampleMono(audio, targetRate) {
-  const ch0 = audio.getChannelData(0);
-  const ch1 = audio.numberOfChannels > 1 ? audio.getChannelData(1) : null;
-  const ratio = audio.sampleRate / targetRate;
-  const n = Math.max(1, Math.floor(ch0.length / ratio));
+function resampleMono(input, fromRate, targetRate) {
+  const ratio = fromRate / targetRate;
+  const n = Math.max(1, Math.floor(input.length / ratio));
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    const src = Math.min(ch0.length - 1, Math.floor(i * ratio));
-    const a = ch0[src] || 0;
-    const b = ch1 ? ch1[src] || 0 : a;
-    out[i] = (a + b) / 2;
+    const src = Math.min(input.length - 1, Math.floor(i * ratio));
+    out[i] = input[src] || 0;
   }
   return out;
 }
 
-async function blobToWavBlob(blob) {
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  try {
-    if (ctx.state === "suspended") await ctx.resume();
-    const raw = await blob.arrayBuffer();
-    const audio = await ctx.decodeAudioData(raw.slice(0));
-    const samples = resampleMono(audio, 16000);
-    const pad = Math.round(16000 * 0.28);
-    const padded = new Float32Array(pad + samples.length + pad);
-    padded.set(samples, pad);
-    return new Blob([encodeWav(padded, 16000)], { type: "audio/wav" });
-  } finally {
-    try {
-      await ctx.close();
-    } catch {
-      /* ignore */
-    }
+function mergeFloat(chunks) {
+  let n = 0;
+  for (const c of chunks) n += c.length;
+  const out = new Float32Array(n);
+  let o = 0;
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.length;
   }
+  return out;
+}
+
+function rmsOf(buf) {
+  let s = 0;
+  for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+  return Math.sqrt(s / Math.max(1, buf.length));
 }
 
 function createListener({ onFinal, onPartial, onError, onStatus }) {
@@ -105,32 +84,23 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
   let paused = false;
   let stream = null;
   let ctx = null;
-  let rec = null;
-  let flushing = false;
-  let loop = 0;
-  let heardVoice = false;
-  let silenceWatch = 0;
+  let proc = null;
   let engine = "";
+  let running = false;
+  let deviceLabel = "";
 
   function sayStatus(text) {
     if (onStatus) onStatus(text);
   }
 
-  async function transcribeBlob(blob) {
+  async function transcribeWav(blob) {
     if (!blob || blob.size < 800 || !window.jarvis.transcribe) {
       return { ok: false, reason: "no-audio" };
     }
-    let wav = blob;
-    try {
-      wav = await blobToWavBlob(blob);
-    } catch {
-      return { ok: false, reason: "bad-audio" };
-    }
-    const b64 = await blobToBase64(wav);
-    const lang = "es-MX";
+    const b64 = await blobToBase64(blob);
     const res = await Promise.race([
-      window.jarvis.transcribe(b64, wav.type || "audio/wav", lang),
-      new Promise((r) => setTimeout(() => r({ ok: false, reason: "timeout" }), 14000)),
+      window.jarvis.transcribe(b64, "audio/wav", "es-MX"),
+      new Promise((r) => setTimeout(() => r({ ok: false, reason: "timeout" }), 16000)),
     ]);
     return res || { ok: false, reason: "empty" };
   }
@@ -141,260 +111,174 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
   }
 
   async function openMic() {
-    return navigator.mediaDevices.getUserMedia({ audio: audioConstraint() });
-  }
-
-  function pickMime() {
-    const types = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
-    for (const t of types) {
-      if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t;
-    }
-    return "";
-  }
-
-  function stopWebkit() {
     try {
-      rec && rec.stop();
-    } catch {
-      /* ignore */
+      return await navigator.mediaDevices.getUserMedia({ audio: audioConstraint() });
+    } catch (err) {
+      const id = window.__jarvisMicId || "";
+      if (id && err && (err.name === "OverconstrainedError" || err.name === "NotFoundError")) {
+        return navigator.mediaDevices.getUserMedia({ audio: { deviceId: { ideal: id } } });
+      }
+      throw err;
     }
   }
 
   async function captureLoop() {
     if (!stream) return;
-    try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === "suspended") await ctx.resume();
-      const src = ctx.createMediaStreamSource(stream);
-      const an = ctx.createAnalyser();
-      an.fftSize = 512;
-      src.connect(an);
-      let chunks = [];
-      let recorder = null;
-      let speaking = false;
-      let quietSince = 0;
-      let peak = 0;
-      const mime = pickMime();
-      const started = Date.now();
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") await ctx.resume();
+    const src = ctx.createMediaStreamSource(stream);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    proc = ctx.createScriptProcessor(4096, 1, 1);
+    src.connect(proc);
+    proc.connect(mute);
+    mute.connect(ctx.destination);
 
-      function startRec() {
-        chunks = [];
-        recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-        recorder.ondataavailable = (e) => {
-          if (e.data && e.data.size) chunks.push(e.data);
-        };
-        recorder.start(250);
+    let speaking = false;
+    let quietMs = 0;
+    let voicedMs = 0;
+    let peak = 0;
+    let noise = 0.008;
+    let chunks = [];
+    let flushing = false;
+    const started = Date.now();
+    let heardVoice = false;
+    let warnedSilent = false;
+
+    async function flush() {
+      if (flushing) return;
+      flushing = true;
+      speaking = false;
+      const take = chunks;
+      chunks = [];
+      quietMs = 0;
+      voicedMs = 0;
+      try {
+        if (window.__jarvisMuteEar || paused) return;
+        const merged = mergeFloat(take);
+        if (merged.length < ctx.sampleRate * 0.18) return;
+        const samples = resampleMono(merged, ctx.sampleRate, 16000);
+        const pad = Math.round(16000 * 0.28);
+        const padded = new Float32Array(pad + samples.length + pad);
+        padded.set(samples, pad);
+        const blob = new Blob([encodeWav(padded, 16000)], { type: "audio/wav" });
+        setLive("transcribiendo…");
+        const heard = await transcribeWav(blob);
+        if (window.__jarvisMuteEar || paused) return;
+        if (heard && heard.ok && heard.text) {
+          setLive("Te oí: " + heard.text);
+          if (onPartial) onPartial(heard.text, true);
+          onFinal(heard.text, { low: Boolean(heard.low) });
+        } else {
+          setLive("");
+          const why = (heard && heard.reason) || "empty";
+          if (why === "no-audio") onError("sin-audio");
+          else if (why === "no-key") onError("sin-clave");
+          else onFinal("", { empty: true, unclear: true, reason: why });
+        }
+      } catch (err) {
+        onError((err && err.message) || "stt");
+      } finally {
+        flushing = false;
       }
+    }
 
-      async function flush() {
-        if (flushing || !recorder) return;
-        flushing = true;
-        const r = recorder;
-        recorder = null;
+    proc.onaudioprocess = (ev) => {
+      if (!want) return;
+      const input = ev.inputBuffer.getChannelData(0);
+      const copy = new Float32Array(input.length);
+      copy.set(input);
+      if (window.__jarvisMuteEar || paused) {
         speaking = false;
-        try {
-          await new Promise((resolve) => {
-            r.onstop = resolve;
-            try {
-              r.stop();
-            } catch {
-              resolve();
-            }
-            setTimeout(resolve, 800);
-          });
-          const blob = new Blob(chunks, { type: r.mimeType || "audio/webm" });
+        chunks = [];
+        quietMs = 0;
+        voicedMs = 0;
+        return;
+      }
+      const amp = rmsOf(copy);
+      peak = Math.max(peak, amp);
+      if (!speaking) noise = noise * 0.95 + amp * 0.05;
+      const threshold = Math.max(0.012, noise * 2.3);
+      const frameMs = (copy.length / ctx.sampleRate) * 1000;
+      if (amp > threshold) {
+        heardVoice = true;
+        quietMs = 0;
+        voicedMs += frameMs;
+        if (!speaking && !flushing) {
+          speaking = true;
           chunks = [];
-          if (window.__jarvisMuteEar || paused) return;
-          if (blob.size > 900) {
-            setLive("transcribiendo…");
-            const heard = await transcribeBlob(blob);
-            if (window.__jarvisMuteEar || paused) return;
-            if (heard && heard.ok && heard.text) {
-              setLive("Te oí: " + heard.text);
-              if (onPartial) onPartial(heard.text, true);
-              onFinal(heard.text, { low: Boolean(heard.low) });
-            } else {
-              setLive("");
-              const why = (heard && heard.reason) || "empty";
-              if (why === "no-audio") onError("sin-audio");
-              else if (why === "no-key") onError("sin-clave");
-              else if (why === "not-spanish" || why === "bad-audio") onFinal("", { empty: true, unclear: true, reason: why });
-              else onFinal("", { empty: true, reason: why });
-            }
-          } else {
-            onError("sin-audio");
-          }
-        } catch (err) {
-          onError((err && err.message) || "stt");
-        } finally {
-          flushing = false;
+          setLive("te oigo…");
         }
+        if (speaking) chunks.push(copy);
+      } else if (speaking) {
+        chunks.push(copy);
+        quietMs += frameMs;
+        if (quietMs > 900 && voicedMs > 160) flush();
+        if (voicedMs > 12000) flush();
       }
-
-      const tick = async () => {
-        if (!want) return;
-        if (window.__jarvisMuteEar || paused) {
-          if (recorder) {
-            const r = recorder;
-            recorder = null;
-            speaking = false;
-            chunks = [];
-            quietSince = 0;
-            try {
-              r.stop();
-            } catch {
-              /* drop the take that heard Jarvis */
-            }
-          }
-          loop = setTimeout(tick, 80);
-          return;
-        }
-        const amp = rmsOf(an);
-        peak = Math.max(peak, amp);
-        if (amp > 0.02) heardVoice = true;
-        if (onPartial && speaking) onPartial("…", false);
-        if (amp > 0.045) {
-          quietSince = 0;
-          if (!speaking && !flushing) {
-            speaking = true;
-            setLive("te oigo…");
-            startRec();
-          }
-        } else if (speaking) {
-          quietSince += 80;
-          if (quietSince > 1100) await flush();
-        }
-        if (!heardVoice && Date.now() - started > 5500 && peak < 0.012) {
-          heardVoice = true;
-          onError("sin-audio");
-        }
-        loop = setTimeout(tick, 80);
-      };
-      tick();
-    } catch (err) {
-      onError((err && err.message) || "mic-loop");
-    }
-  }
-
-  function startWebkit() {
-    const Engine = SpeechEngine();
-    if (!Engine) return false;
-    rec = new Engine();
-    rec.lang = "es-MX";
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.onresult = (event) => {
-      if (window.__jarvisMuteEar || paused) return;
-      let final = "";
-      let interim = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const piece = event.results[i][0] && event.results[i][0].transcript;
-        if (!piece) continue;
-        if (event.results[i].isFinal) final += piece;
-        else interim += piece;
-      }
-      const live = (final || interim).trim();
-      if (live) {
-        setLive(final ? "Te oí: " + live : live);
-        if (onPartial) onPartial(live, Boolean(final));
-      }
-      if (final.trim()) onFinal(final.trim());
-    };
-    rec.onerror = (e) => {
-      const err = e && e.error;
-      if (err !== "no-speech" && err !== "aborted") onError(err || "stt");
-    };
-    rec.onend = () => {
-      if (want && !paused && !window.__jarvisMuteEar) {
-        try {
-          rec.start();
-        } catch {
-          /* ignore */
-        }
+      if (!heardVoice && !warnedSilent && Date.now() - started > 5500 && peak < 0.01) {
+        warnedSilent = true;
+        onError("sin-audio");
       }
     };
-    try {
-      rec.start();
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   async function startAlways() {
     want = true;
     paused = false;
-    heardVoice = false;
+    running = false;
     try {
       stream = await openMic();
     } catch (err) {
       onError((err && err.name) || err.message || "mic");
-      return;
+      return false;
     }
+    const track = stream.getAudioTracks()[0];
+    deviceLabel = (track && track.label) || "micrófono";
     const st = (await window.jarvis.status().catch(() => ({}))) || {};
-    if (window.MediaRecorder) {
-      engine = st.hasLlm ? "whisper" : "windows";
-      setEar(st.hasLlm ? "OÍDO ON · whisper" : "OÍDO ON · windows");
-      if (!st.hasLlm) sayStatus("Sin clave OpenAI. Te oigo con Windows, Señor.");
-      captureLoop();
-      return;
-    }
-    if (st.isWindows && window.jarvis.windowsListen && !window.__jarvisMicId) {
-      engine = "windows-live";
-      setEar("OÍDO ON · windows");
-      windowsLiveLoop();
-      return;
-    }
-    if (startWebkit()) {
-      engine = "chrome";
-      setEar("OÍDO ON · chrome");
-      return;
-    }
-    setEar("OÍDO: SIN STT");
-    onError("sin-stt");
-  }
-
-  async function windowsLiveLoop() {
-    while (want && window.jarvis.windowsListen) {
-      if (window.__jarvisMuteEar || paused) {
-        await new Promise((r) => setTimeout(r, 200));
-        continue;
-      }
-      setLive("te oigo…");
-      const res = await Promise.race([
-        window.jarvis.windowsListen(8),
-        new Promise((r) => setTimeout(() => r({ ok: false, reason: "timeout" }), 12000)),
-      ]);
-      if (!want) return;
-      if (window.__jarvisMuteEar || paused) continue;
-      if (res && res.ok && res.text) {
-        setLive("Te oí: " + res.text);
-        onFinal(String(res.text).trim());
-      } else if (res && res.reason && res.reason !== "empty" && res.reason !== "timeout") {
-        onError(res.reason);
-      }
+    engine = st.hasLlm ? "whisper" : st.hasLocalStt ? "español" : "windows";
+    setEar("OÍDO ON · " + engine);
+    const bits = [];
+    bits.push("Micrófono abierto: " + deviceLabel + ".");
+    if (st.hasLocalStt) bits.push("Oído en español listo, sin clave.");
+    else if (st.windowsSpanish) bits.push("Uso el reconocimiento de voz en español de Windows.");
+    else bits.push("No encontré el oído local en español.");
+    if (st.hasLlm) bits.push("Modelo avanzado conectado.");
+    else bits.push("Sin clave OpenAI: la charla sigue en local. Para el modelo avanzado, pegue la clave.");
+    sayStatus(bits.join(" "));
+    try {
+      await captureLoop();
+      running = true;
+      return true;
+    } catch (err) {
+      onError((err && err.message) || "mic-loop");
+      return false;
     }
   }
 
   function pause() {
     paused = true;
     window.__jarvisMuteEar = true;
-    stopWebkit();
   }
 
   function resume() {
     paused = false;
     window.__jarvisMuteEar = false;
-    if (want && engine === "chrome") startWebkit();
   }
 
   function stop() {
     want = false;
     paused = false;
-    clearTimeout(loop);
-    clearTimeout(silenceWatch);
-    stopWebkit();
-    rec = null;
+    running = false;
+    if (proc) {
+      try {
+        proc.disconnect();
+      } catch {
+        /* ignore */
+      }
+      proc.onaudioprocess = null;
+      proc = null;
+    }
     if (stream) {
       stream.getTracks().forEach((t) => t.stop());
       stream = null;
@@ -412,14 +296,18 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
   }
 
   function startPtt() {
-    startAlways();
+    return startAlways();
   }
 
   function endPtt() {
     stop();
   }
 
-  return { supported: true, startAlways, stop, startPtt, endPtt, pause, resume };
+  function isRunning() {
+    return Boolean(want && running && stream);
+  }
+
+  return { supported: true, startAlways, stop, startPtt, endPtt, pause, resume, isRunning, deviceLabel: () => deviceLabel };
 }
 
 window.createListener = createListener;

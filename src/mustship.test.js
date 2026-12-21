@@ -105,5 +105,9 @@ assert.match(app, /hello/);
 assert.match(fs.readFileSync(path.join(root, "src", "stt.js"), "utf8"), /es-MX/);
 assert.doesNotMatch(fs.readFileSync(path.join(root, "src", "stt.js"), "utf8"), /greetingGrammarPs|hello jarvis/);
 assert.doesNotMatch(fs.readFileSync(path.join(root, "renderer", "listen.js"), "utf8"), /getUserMedia\(\{ audio: true \}\)/);
+assert.match(fs.readFileSync(path.join(root, "src", "vosk-stt.js"), "utf8"), /voskTranscribeWav/);
+assert.match(main, /voskTranscribeWav/);
+assert.doesNotMatch(fs.readFileSync(path.join(root, "renderer", "app.js"), "utf8"), /No te entendí/);
+assert.match(fs.readFileSync(path.join(root, "src", "brain.js"), "utf8"), /Nunca repitas sus palabras/);
 
 console.log("mustship ok");

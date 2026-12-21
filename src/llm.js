@@ -1,13 +1,16 @@
 const https = require("https");
 const { URL } = require("url");
 
+const DEFAULT_MODEL = "gpt-4o-mini";
+const DEFAULT_BASE = "https://api.openai.com/v1";
+
 function postChat({ apiKey, baseUrl, model, messages, timeout = 45000, json = false, temperature }) {
   if (!apiKey) return Promise.resolve(null);
-  const root = (baseUrl || "https://api.openai.com/v1").replace(/\/$/, "");
+  const root = (baseUrl || DEFAULT_BASE).replace(/\/$/, "");
   const url = new URL(`${root}/chat/completions`);
   const body = JSON.stringify({
-    model: model || "gpt-4o-mini",
-    temperature: temperature != null ? temperature : json ? 0.2 : 0.7,
+    model: model || DEFAULT_MODEL,
+    temperature: temperature != null ? temperature : json ? 0.2 : 0.8,
     messages,
     ...(json ? { response_format: { type: "json_object" } } : {}),
   });
@@ -30,8 +33,8 @@ function postChat({ apiKey, baseUrl, model, messages, timeout = 45000, json = fa
         res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
           try {
-            const json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-            resolve(json.choices?.[0]?.message?.content || null);
+            const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+            resolve(parsed.choices?.[0]?.message?.content || null);
           } catch {
             resolve(null);
           }
@@ -52,11 +55,11 @@ function chatWithLlm({ apiKey, baseUrl, model, messages, timeout, json, temperat
   return postChat({
     apiKey,
     baseUrl,
-    model,
+    model: model || DEFAULT_MODEL,
     messages,
-    timeout: timeout || 12000,
+    timeout: timeout || 16000,
     json,
-    temperature,
+    temperature: temperature != null ? temperature : json ? 0.2 : 0.8,
   });
 }
 
@@ -65,7 +68,7 @@ function visionRead({ apiKey, baseUrl, model, dataUrl, prompt }) {
   return postChat({
     apiKey,
     baseUrl,
-    model: model || "gpt-4o-mini",
+    model: model || DEFAULT_MODEL,
     timeout: 12000,
     messages: [
       {
@@ -79,4 +82,4 @@ function visionRead({ apiKey, baseUrl, model, dataUrl, prompt }) {
   });
 }
 
-module.exports = { chatWithLlm, visionRead };
+module.exports = { chatWithLlm, visionRead, DEFAULT_MODEL, DEFAULT_BASE };

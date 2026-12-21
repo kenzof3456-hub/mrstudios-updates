@@ -3,6 +3,7 @@ const path = require("path");
 const { detectIntent, looksLikeHello, isJunkStt } = require("./intents");
 const { setPendingAction } = require("./agency");
 const { judgeTurn, looksLikeNonsense, chatFallback } = require("./route");
+const { localChat, looksLikeEcho } = require("./chat-local");
 const { describeProfile, address } = require("./profile");
 const { formatNow } = require("./time");
 const { openApp, closeApp } = require("./windows-apps");
@@ -40,9 +41,12 @@ function systemPrompt(profile, memory, lang) {
     `You are Jarvis, a sharp, well-informed desktop assistant for ${profile.realName} on ${profile.os}.`,
     `Always address him as ${who}. Never any other nickname. Use Luis only if he asks his real name.`,
     `Reply ONLY in Spanish. Always. Even if he writes or speaks English, answer in Spanish. Never switch to English.`,
-    `Talk like a natural conversation: remember the recent turns, answer follow-ups, give opinions, jokes, and small talk. Do not use canned one-liners when he is chatting.`,
-    `Keep spoken replies to a few sentences, but allow a real back-and-forth. Ask a short follow-up when it fits.`,
-    `Tone: lively, not extra. Warm, composed, a spark of wit when it earns its place — never a joke every line, never a canned status dump.`,
+    `Habla como una persona: cálido, natural, con ritmo de conversación. Entiende lo que acaba de decir y contéstale de verdad.`,
+    `Nunca repitas sus palabras como si fueran tu respuesta. Nunca digas «no te sigo», «no te entendí», «no señor» ni otra frase que lo corte.`,
+    `Si algo no quedó claro, pide con amabilidad que lo repita en español, o da una respuesta real. Sigue la plática.`,
+    `Talk like a natural conversation: remember the recent turns, answer follow-ups, give opinions, jokes, stories, and small talk. Do not use canned one-liners when he is chatting.`,
+    `Keep spoken replies to a few sentences, but allow a real back-and-forth. Ask a short follow-up when it fits. Do not drop the conversation after one line.`,
+    `Tone: lively, not extra. Warm, composed, a spark of wit when it earns its place — never a joke every line, never a canned status dump. Not robotic.`,
     `Chat is the default. Express yourself freely. Remember the recent turns and continue them. Not command-only.`,
     `Think, then act. Use tools (web search, legal TV, screen/attach, craft files, Windows apps, send-message, memory, clock) only when this turn needs them.`,
     `When he asks to make code, mods, or 3D, write files to disk (original work only). When he says hazme esto / házmelo / do this, execute the last or stated safe action.`,
@@ -192,7 +196,7 @@ async function handleTurnBody({
 
   if (junk) {
     return {
-      reply: "¿puedes repetir?",
+      reply: "¿Me lo repite en español, Señor?",
       intent: "repeat",
       searched: false,
       language: "es",
@@ -260,7 +264,7 @@ async function handleTurnBody({
 
   if ((isJunkStt(work || text) || looksLikeNonsense(work || text)) && (intent.type === "question" || intent.type === "empty")) {
     return {
-      reply: "¿puedes repetir?",
+      reply: "¿Me lo repite en español, Señor?",
       intent: "repeat",
       searched: false,
       language: "es",
@@ -735,11 +739,11 @@ async function handleTurnBody({
   const memBits = aside(memory, q, lang);
   const fallback = useWeb
     ? say(formatSearchAnswer(q, results, lang), memBits)
-    : say(memBits || chatFallback(intent.chatKind || "chat", lang, address(profile), history));
+    : say(memBits || localChat(q, history, address(profile)) || chatFallback(intent.chatKind || "chat", lang, address(profile), history, q));
 
   const llmText = await think(llm, {
     timeout: 12000,
-    temperature: useWeb ? 0.4 : 0.75,
+    temperature: useWeb ? 0.4 : 0.8,
     messages: [
       { role: "system", content: systemPrompt(profile, memory, lang) },
       ...(history || []).slice(-20),
@@ -749,8 +753,8 @@ async function handleTurnBody({
           `${address(profile)}: ${q}\n\n` +
           (useWeb
             ? `Web notes for you only (do not read them aloud as a dump):\n` + packWebForLlm(results)
-            : "Conversation turn. Continue the recent history like a natural chat. Share an opinion, joke, or follow-up when it fits. No web this turn. No canned one-liner.") +
-          `\n\nReply ONLY in Spanish as a continuing chat with ${address(profile)}. Even if he wrote English, answer in Spanish. Lively, not a dump. No status list.` +
+            : "Conversation turn. Understand what he just said. Continue the recent history like a natural chat. Share an opinion, joke, story, or follow-up when it fits. No web this turn. No canned one-liner. Never echo his words. Never say you do not follow him.") +
+          `\n\nReply ONLY in Spanish as a continuing chat with ${address(profile)}. Even if he wrote English, answer in Spanish. Warm, human, not a dump. No status list.` +
           (useWeb
             ? " Summarize in 2 to 4 short sentences: useful facts first, then at most 2 URLs. Do not paste raw page text."
             : " A few short sentences, enough for a real back-and-forth, unless he asked for code."),
@@ -758,7 +762,13 @@ async function handleTurnBody({
     ],
   });
 
-  const rawReply = llmText || fallback;
+  let rawReply = llmText || fallback;
+  if (!useWeb && looksLikeEcho(rawReply, q)) {
+    rawReply = localChat(q, history, address(profile));
+  }
+  if (!useWeb && /no te sigo|no te entend[ií]|^\s*no,?\s*se[nñ]or/i.test(String(rawReply || ""))) {
+    rawReply = localChat(q, history, address(profile));
+  }
   if (useWeb) {
     return {
       reply: presentSearch(rawReply, lang, 4, 2),

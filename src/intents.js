@@ -33,7 +33,9 @@ function looksLikeHello(raw) {
     .replace(/\b(oye|hey|ok|okay|eh|buenas|jarvis|senor)\b/g, " ")
     .replace(/[\s,.:\-!?]+/g, " ")
     .trim();
-  return /^(hola+|hello+|hi+|ola|holi|hey)$/.test(core);
+  if (/^(hola+|hello+|hi+|ola|holi|hey|hala|olaa)$/.test(core)) return true;
+  // Short Spanish takes of «hola» sometimes land as a near sound. Only a bare greeting counts.
+  return /^(sola|ora|ollah|jola)$/.test(core);
 }
 
 function looksLikeHearing(raw) {

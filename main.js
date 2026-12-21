@@ -17,7 +17,9 @@ const { JARVIS_TTS } = require("./src/jarvis-voice");
 const { catalog, defaultVoiceChoice } = require("./src/voices");
 const { localeFor, ttsVoiceFor } = require("./src/lang");
 
-const { whisperTranscribe, windowsDictation, windowsTranscribeFile } = require("./src/stt");
+const { whisperTranscribe, windowsDictation, windowsTranscribeFile, windowsSpeechStatus } = require("./src/stt");
+const { voskStatus, voskTranscribeWav } = require("./src/vosk-stt");
+const { DEFAULT_MODEL } = require("./src/llm");
 const { withTimeout } = require("./src/timeout");
 
 process.on("uncaughtException", (err) => {
@@ -180,14 +182,23 @@ app.whenReady().then(() => {
     };
   });
 
-  ipcMain.handle("jarvis:status", () => ({
-    profile,
-    isWindows,
-    hasLlm: Boolean(llm.apiKey),
-    hasCloudTts: Boolean(ttsCfg.apiKey),
-    ttsVoice: (ttsVoiceFor(profile) && ttsVoiceFor(profile).id) || JARVIS_TTS.edgeVoices[0],
-    greeting: greeting(profile, memory),
-  }));
+  ipcMain.handle("jarvis:status", async () => {
+    const local = voskStatus();
+    const winSpeech = isWindows ? await windowsSpeechStatus() : { spanish: false, cultures: [] };
+    return {
+      profile,
+      isWindows,
+      hasLlm: Boolean(llm.apiKey),
+      llmModel: llm.apiKey ? llm.model || DEFAULT_MODEL : "",
+      hasCloudTts: Boolean(ttsCfg.apiKey),
+      hasLocalStt: Boolean(local.ready),
+      localSttReason: local.reason,
+      windowsSpanish: Boolean(winSpeech && winSpeech.spanish),
+      windowsCultures: (winSpeech && winSpeech.cultures) || [],
+      ttsVoice: (ttsVoiceFor(profile) && ttsVoiceFor(profile).id) || JARVIS_TTS.edgeVoices[0],
+      greeting: greeting(profile, memory),
+    };
+  });
 
   ipcMain.handle("jarvis:voices", async () => ({
     current: profile.voice || defaultVoiceChoice(),
@@ -297,6 +308,8 @@ app.whenReady().then(() => {
       const audio = payload && payload.audio;
       if (!audio) return { ok: false, reason: "no-audio" };
       const language = "es";
+      const buf = Buffer.from(String(audio), "base64");
+      if (!buf.length) return { ok: false, reason: "no-audio" };
       if (llm.apiKey) {
         const whispered = await withTimeout(
           whisperTranscribe({
@@ -311,13 +324,13 @@ app.whenReady().then(() => {
         );
         if (whispered && whispered.ok && whispered.text) return whispered;
       }
+      const mime = String((payload && payload.mime) || "");
+      if (mime && !/wav/i.test(mime) && buf.slice(0, 4).toString("ascii") !== "RIFF") {
+        return { ok: false, reason: "bad-audio" };
+      }
+      const vosk = voskTranscribeWav(buf);
+      if (vosk && vosk.ok && vosk.text) return vosk;
       if (isWindows) {
-        const buf = Buffer.from(String(audio), "base64");
-        if (!buf.length) return { ok: false, reason: "no-audio" };
-        const mime = String((payload && payload.mime) || "");
-        if (mime && !/wav/i.test(mime) && buf.slice(0, 4).toString("ascii") !== "RIFF") {
-          return { ok: false, reason: "bad-audio" };
-        }
         const wavPath = path.join(userData, "last-stt.wav");
         fs.writeFileSync(wavPath, buf);
         const local = await withTimeout(
@@ -326,11 +339,9 @@ app.whenReady().then(() => {
           { ok: false, reason: "timeout" }
         );
         if (local && local.ok && local.text) return local;
-        return local && local.reason
-          ? local
-          : { ok: false, reason: llm.apiKey ? "empty" : "no-key" };
+        return local && local.reason ? local : { ok: false, reason: "empty" };
       }
-      return { ok: false, reason: llm.apiKey ? "empty" : "no-key" };
+      return vosk && vosk.reason ? vosk : { ok: false, reason: "empty" };
     } catch (err) {
       return { ok: false, reason: err.message || "transcribe" };
     }

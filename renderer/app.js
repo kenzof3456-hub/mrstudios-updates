@@ -167,9 +167,12 @@ async function talk(text, opts) {
     }
   } finally {
     setTalking(false);
-    if (!(opts && opts.keepArmed)) {
+    if (!(opts && opts.keepArmed) && voiceMode !== "always") {
       needWake = true;
       awaitCommand = false;
+    }
+    if (voiceMode === "always") {
+      needWake = false;
     }
     scheduleUnmute();
     applyOrb();
@@ -280,7 +283,7 @@ async function onHeard(finalText, meta) {
   if (speaking || window.__jarvisMuteEar) return;
   const heard = String(finalText || "").trim();
   if (!heard) {
-    if (meta && meta.empty) await speakEarIssue("No te entendí, Señor. ¿Puedes repetir en español?");
+    if (meta && meta.empty) await speakEarIssue("¿Me lo repite en español, Señor?");
     return;
   }
   const live = document.getElementById("live-words");
@@ -308,7 +311,7 @@ async function onHeard(finalText, meta) {
   }
   if (echo) return;
   const parsed = await window.jarvis.parseWake(heard);
-  const taking = voiceMode === "ptt" || awaitCommand || !needWake;
+  const taking = voiceMode === "ptt" || voiceMode === "always" || awaitCommand || !needWake;
   let restJunk = false;
   if (parsed.woke && parsed.rest) {
     try {
@@ -402,9 +405,7 @@ function onListenError(err) {
     );
     speakEarIssue("No llega audio del micrófono, Señor.").catch(() => {});
   } else if (why === "sin-clave" || why === "no-key") {
-    speakEarIssue("Sin clave OpenAI uso el oído de Windows, Señor. Si no te oigo, revisa el micrófono.").catch(
-      () => {}
-    );
+    speakEarIssue("Sin clave OpenAI sigo oyéndolo en español, Señor.").catch(() => {});
   } else if (why !== "no-speech") {
     showMicHint(
       "Jarvis no está oyendo",
@@ -454,7 +455,7 @@ async function armMic() {
 }
 
 async function enableEar() {
-  if (voiceMode === "always" && listener) return true;
+  if (voiceMode === "always" && listener && listener.isRunning && listener.isRunning()) return true;
   if (earBusy) return voiceMode === "always";
   earBusy = true;
   skipEarToggle = Date.now() + 500;
@@ -468,9 +469,12 @@ async function enableEar() {
         },
         onError: onListenError,
         onStatus: (line) => {
-          if (!toldNoKey && line) {
-            toldNoKey = true;
-            speakEarIssue(line).catch(() => {});
+          if (line) {
+            addMsg("jarvis", line);
+            if (!toldNoKey) {
+              toldNoKey = true;
+              speakEarIssue(line).catch(() => {});
+            }
           }
         },
       });
@@ -481,10 +485,17 @@ async function enableEar() {
       applyOrb();
       return false;
     }
+    const started = await listener.startAlways();
+    if (!started) {
+      alwaysBtn.classList.remove("on");
+      voiceMode = "off";
+      applyOrb();
+      return false;
+    }
     voiceMode = "always";
+    needWake = false;
     alwaysBtn.classList.add("on");
     alwaysBtn.disabled = false;
-    listener.startAlways();
     skipEarToggle = Date.now() + 500;
     applyOrb();
     return true;
@@ -512,7 +523,9 @@ async function fillMics() {
     });
     const has = [...micPick.options].some((o) => o.value === current);
     micPick.value = has ? current : "";
-    if (!has) window.__jarvisMicId = "";
+    if (!has && inputs.length && inputs.some((d) => d.deviceId && d.label)) {
+      window.__jarvisMicId = "";
+    }
   } finally {
     delete micPick.dataset.filling;
   }
@@ -585,7 +598,16 @@ async function boot() {
     window.__jarvisIsWindows = Boolean(s.isWindows);
     window.__jarvisSttLang = (s.profile && s.profile.locale) || "es-MX";
     window.__jarvisMicId = (s.profile && s.profile.micDeviceId) || "";
-    if (apiKeyState) apiKeyState.textContent = s.hasLlm ? "Clave guardada en este PC." : "Sin clave. Puedes pegarla aquí.";
+    if (apiKeyState) {
+      apiKeyState.textContent = s.hasLlm
+        ? "Modelo avanzado: " + (s.llmModel || "gpt-4o-mini") + "."
+        : "Sin clave. El modelo avanzado gpt-4o-mini pide OPENAI_API_KEY.";
+    }
+    const hearBits = [];
+    hearBits.push(s.hasLocalStt ? "Oído local en español listo." : "Oído local en español no está en este arranque.");
+    hearBits.push(s.hasLlm ? "Conversación con gpt-4o-mini." : "Sin clave OpenAI, la charla usa respuestas locales y no repite sus palabras.");
+    if (s.isWindows && !s.windowsSpanish) hearBits.push("Windows no tiene el reconocedor de español; Jarvis no depende de él.");
+    addMsg("jarvis", hearBits.join(" "));
     if (window.waitVoices) await window.waitVoices();
     await fillVoices();
     await fillMics();
@@ -606,6 +628,7 @@ async function boot() {
     onStatus: (line) => {
       if (!toldNoKey && line) {
         toldNoKey = true;
+        addMsg("jarvis", line);
         speakEarIssue(line).catch(() => {});
       }
     },
@@ -712,6 +735,16 @@ alwaysBtn.addEventListener("click", async () => {
   }
   earWanted = true;
   await enableEar();
+  try {
+    const s = await window.jarvis.status();
+    addMsg(
+      "jarvis",
+      (s.hasLocalStt ? "Oído en español listo. " : "No pude cargar el oído local. ") +
+        (s.hasLlm ? "Modelo gpt-4o-mini conectado." : "Sin clave OpenAI. Pegue la clave para el modelo avanzado.")
+    );
+  } catch {
+    /* status is best-effort */
+  }
 });
 
 if (micHintRetry) {

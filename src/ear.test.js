@@ -88,6 +88,9 @@ assert.match(app, /Te oí:/);
 assert.match(listen, /Te oí:/);
 assert.match(listen, /deviceId: \{ exact: id \}/);
 assert.match(listen, /captureLoop/);
+assert.match(listen, /createScriptProcessor/);
+assert.doesNotMatch(app, /No te entendí/);
+assert.match(app, /voiceMode === "always"/);
 assert.doesNotMatch(listen, /if \(st.hasLlm && window.MediaRecorder\)/);
 assert.match(app, /__jarvisMuteEar/);
 assert.match(app, /needWake/);
@@ -130,7 +133,7 @@ assert.match(listen, /__jarvisMicId/);
     assert.notStrictEqual(turn.intent, "question");
     assert.strictEqual(turn.searched, false);
     if (phrase === "k" || phrase === "a b c" || phrase === "abecedario") {
-      assert.match(turn.reply, /repetir/);
+      assert.match(turn.reply, /repite/);
     } else {
       assert.strictEqual(turn.reply, "Sí, Señor, te escucho.");
     }
@@ -144,7 +147,7 @@ assert.match(listen, /__jarvisMicId/);
     memory,
     lowConfidence: true,
   });
-  assert.match(low.reply, /repetir/);
+  assert.match(low.reply, /repite/);
   assert.strictEqual(low.searched, false);
 
   who.language = "es";
@@ -158,7 +161,8 @@ assert.match(listen, /__jarvisMicId/);
   assert.strictEqual(babble.intent, "repeat");
   assert.strictEqual(babble.language, "es");
   assert.strictEqual(who.language, "es");
-  assert.match(babble.reply, /¿puedes repetir\?/);
+  assert.match(babble.reply, /repite en español/);
+  assert.doesNotMatch(babble.reply, /no te sigo|no te entendí/i);
 
   const how = await handleTurn({
     text: "cómo estás",
@@ -169,6 +173,8 @@ assert.match(listen, /__jarvisMicId/);
   });
   assert.strictEqual(how.searched, false);
   assert.match(how.reply, /Señor/);
+  assert.doesNotMatch(how.reply, /^¿?cómo estás\??$/i);
+  assert.doesNotMatch(how.reply, /no te sigo|no te entendí/i);
 
   const doing = await handleTurn({
     text: "qué haces",

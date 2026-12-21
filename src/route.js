@@ -113,17 +113,14 @@ function judgeTurn(raw) {
   return { kind: "chat", need_web: false };
 }
 
-function chatFallback(kind, _lang, who, history) {
-  const name = who || "Señor";
+function chatFallback(kind, _lang, who, history, text) {
+  const { localChat } = require("./chat-local");
   const lastUser = [...(history || [])].reverse().find((m) => m && m.role === "user");
-  const lastBit = lastUser && lastUser.content ? String(lastUser.content).trim() : "";
-  if (kind === "unsure") {
-    return `No estoy seguro si quieres charlar o que te ayude, ${name}. ¿Me lo dices otra vez?`;
+  const spoken = String(text || (lastUser && lastUser.content) || "").trim();
+  if (kind === "unsure" && !spoken) {
+    return `Aquí estoy, ${who || "Señor"}. Dígame, que lo escucho.`;
   }
-  if (lastBit) {
-    return `Te sigo, ${name}. Sobre «${lastBit.slice(0, 80)}», dime un poco más y lo vemos juntos.`;
-  }
-  return `Aquí estoy, ${name}. Cuéntame con calma, que te sigo la conversación.`;
+  return localChat(spoken, history, who);
 }
 
 module.exports = {

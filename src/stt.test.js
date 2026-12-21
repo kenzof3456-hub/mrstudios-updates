@@ -1,5 +1,11 @@
 const assert = require("assert");
 const { whisperTranscribe, windowsDictation, windowsTranscribeFile, spanishFirstCultures, whisperLanguageIsSpanish } = require("./stt");
+const { voskReady, voskTranscribeWav } = require("./vosk-stt");
+const { looksLikeHello } = require("./intents");
+const { handleTurn } = require("./brain");
+const { loadProfile } = require("./profile");
+const { createMemory } = require("./memory");
+const os = require("os");
 const fs = require("fs");
 const path = require("path");
 const { withTimeout } = require("./timeout");
@@ -26,6 +32,22 @@ assert.match(sttSrc, /const lang = "es"/);
   assert.strictEqual(wav.reason, "not-windows");
   const v = await withTimeout(new Promise(() => {}), 30, "to");
   assert.strictEqual(v, "to");
+  assert.strictEqual(looksLikeHello("hola"), true);
+  assert.strictEqual(looksLikeHello("sola"), true);
+  if (voskReady() && fs.existsSync("/tmp/jarvis-vendor/nat/hola16.wav")) {
+    const heard = voskTranscribeWav("/tmp/jarvis-vendor/nat/hola16.wav");
+    assert.strictEqual(heard.ok, true);
+    assert.match(heard.text, /hola/i);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-hola-"));
+    const turn = await handleTurn({
+      text: heard.text,
+      history: [],
+      profile: loadProfile(dir),
+      llm: { apiKey: "" },
+      memory: createMemory(path.join(dir, "memory.json")),
+    });
+    assert.strictEqual(turn.reply, "Hola, Señor.");
+  }
   console.log("stt ok");
 })().catch((e) => {
   console.error(e);
