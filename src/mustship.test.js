@@ -76,6 +76,11 @@ assert.match(speak, /volume = 1/);
 assert.match(speak, /stopSpeaking/);
 assert.match(speak, /speakGen/);
 assert.match(app, /stopSpeaking/);
+assert.match(app, /cutInOnJarvis/);
+assert.match(app, /hushAndListen/);
+assert.match(app, /__jarvisBargeIn/);
+assert.match(fs.readFileSync(path.join(root, "renderer", "listen.js"), "utf8"), /__jarvisBargeIn/);
+assert.doesNotMatch(app, /if \(speaking \|\| window\.__jarvisMuteEar\) return;/);
 assert.doesNotMatch(app, /retrySpeak && !speaking/);
 assert.match(app, /HABLANDO/);
 assert.match(app, /no pude hablar/);
@@ -113,5 +118,8 @@ assert.match(fs.readFileSync(path.join(root, "src", "vosk-stt.js"), "utf8"), /vo
 assert.match(main, /voskTranscribeWav/);
 assert.doesNotMatch(fs.readFileSync(path.join(root, "renderer", "app.js"), "utf8"), /No te entendí/);
 assert.match(fs.readFileSync(path.join(root, "src", "brain.js"), "utf8"), /Nunca repitas sus palabras/);
+assert.match(fs.readFileSync(path.join(root, "src", "brain.js"), "utf8"), /panel del engrane/);
+assert.match(app, /panel del engrane/);
+assert.doesNotMatch(app, /la charla usa respuestas locales/);
 
 console.log("mustship ok");

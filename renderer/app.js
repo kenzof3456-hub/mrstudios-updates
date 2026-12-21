@@ -125,15 +125,66 @@ function setThinking(on) {
 function muteEar() {
   window.__jarvisMuteEar = true;
   clearTimeout(unmuteTimer);
-  if (listener && listener.pause) listener.pause();
+  const earOpen = Boolean(listener && listener.isRunning && listener.isRunning());
+  window.__jarvisBargeIn = earOpen;
+  if (!earOpen && listener && listener.pause) listener.pause();
 }
 
 function scheduleUnmute() {
   clearTimeout(unmuteTimer);
   unmuteTimer = setTimeout(() => {
+    window.__jarvisBargeIn = false;
     window.__jarvisMuteEar = false;
     if (listener && listener.resume) listener.resume();
   }, EAR_RESUME_MS);
+}
+
+function squashHeard(text) {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function hushAndListen(heard) {
+  talkGen += 1;
+  lastTalkLine = "";
+  lastTalkAt = 0;
+  clearTimeout(unmuteTimer);
+  if (window.stopSpeaking) await window.stopSpeaking();
+  setTalking(false);
+  window.__jarvisBargeIn = false;
+  window.__jarvisMuteEar = false;
+  if (listener && listener.resume) listener.resume();
+  needWake = false;
+  awaitCommand = true;
+  if (heard) {
+    const live = document.getElementById("live-words");
+    if (live) live.textContent = "Te oí: " + heard;
+  }
+  if (ear) ear.textContent = "ESCUCHANDO";
+  applyOrb();
+}
+
+async function cutInOnJarvis(finalText) {
+  const heard = String(finalText || "").trim();
+  if (!heard) return;
+  let parsed = { woke: false, rest: "" };
+  try {
+    parsed = (await window.jarvis.parseWake(heard)) || parsed;
+  } catch {
+    parsed = { woke: false, rest: "" };
+  }
+  if (!parsed.woke) return;
+  const h = squashHeard(heard);
+  const p = squashHeard(window.__jarvisLastSpoken || "");
+  if (h && p && h !== "jarvis" && (h === p || (h.length >= 8 && p.includes(h)))) return;
+  await hushAndListen(heard);
+  const rest = String(parsed.rest || "").trim();
+  if (rest) enqueueSend(rest);
 }
 
 async function speakEarIssue(line) {
@@ -289,7 +340,11 @@ async function sayRepeat() {
 }
 
 async function onHeard(finalText, meta) {
-  if (speaking || window.__jarvisMuteEar) return;
+  if (speaking || window.__jarvisBargeIn) {
+    await cutInOnJarvis(finalText);
+    return;
+  }
+  if (window.__jarvisMuteEar) return;
   const heard = String(finalText || "").trim();
   if (!heard) {
     if (meta && meta.empty) await speakEarIssue("¿Me lo repite en español, Señor?");
@@ -608,7 +663,11 @@ async function boot() {
     }
     const hearBits = [];
     hearBits.push(s.hasLocalStt ? "Oído local en español listo." : "Oído local en español no está en este arranque.");
-    hearBits.push(s.hasLlm ? "Conversación con gpt-4o-mini." : "Sin clave OpenAI, la charla usa respuestas locales y no repite sus palabras.");
+    hearBits.push(
+      s.hasLlm
+        ? "Conversación con gpt-4o-mini."
+        : "Sin clave OpenAI. La conversación inteligente pide la clave en el panel del engrane. Sin ella no sigo la plática."
+    );
     if (s.isWindows && !s.windowsSpanish) hearBits.push("Windows no tiene el reconocedor de español; Jarvis no depende de él.");
     addMsg("jarvis", hearBits.join(" "));
     if (window.waitVoices) await window.waitVoices();
@@ -741,7 +800,9 @@ alwaysBtn.addEventListener("click", async () => {
     addMsg(
       "jarvis",
       (s.hasLocalStt ? "Oído en español listo. " : "No pude cargar el oído local. ") +
-        (s.hasLlm ? "Modelo gpt-4o-mini conectado." : "Sin clave OpenAI. Pegue la clave para el modelo avanzado.")
+        (s.hasLlm
+          ? "Modelo gpt-4o-mini conectado."
+          : "Sin clave OpenAI. La conversación inteligente pide la clave en el panel del engrane.")
     );
   } catch {
     /* status is best-effort */

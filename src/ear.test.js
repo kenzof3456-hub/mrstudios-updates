@@ -93,6 +93,9 @@ assert.doesNotMatch(app, /No te entendí/);
 assert.match(app, /voiceMode === "always"/);
 assert.doesNotMatch(listen, /if \(st.hasLlm && window.MediaRecorder\)/);
 assert.match(app, /__jarvisMuteEar/);
+assert.match(app, /__jarvisBargeIn/);
+assert.match(app, /cutInOnJarvis/);
+assert.match(listen, /__jarvisBargeIn/);
 assert.match(app, /needWake/);
 assert.match(html, /Micrófono/);
 assert.match(html, /id="mic-pick"/);
@@ -172,9 +175,10 @@ assert.match(listen, /__jarvisMicId/);
     memory,
   });
   assert.strictEqual(how.searched, false);
-  assert.match(how.reply, /Señor/);
-  assert.doesNotMatch(how.reply, /^¿?cómo estás\??$/i);
-  assert.doesNotMatch(how.reply, /no te sigo|no te entendí/i);
+  assert.strictEqual(how.intent, "need_key");
+  assert.match(how.reply, /clave/i);
+  assert.match(how.reply, /engrane/i);
+  assert.doesNotMatch(how.reply, /Estoy bien|Lo escucho|no te sigo|no te entendí/i);
 
   const doing = await handleTurn({
     text: "qué haces",
@@ -184,6 +188,8 @@ assert.match(listen, /__jarvisMicId/);
     memory,
   });
   assert.strictEqual(doing.searched, false);
+  assert.strictEqual(doing.intent, "need_key");
+  assert.match(doing.reply, /clave/i);
 
   const unsure = await handleTurn({
     text: "asdf qwer",
@@ -193,7 +199,8 @@ assert.match(listen, /__jarvisMicId/);
     memory,
   });
   assert.strictEqual(unsure.searched, false);
-  assert.match(unsure.reply, /charlar|otra vez|Señor/);
+  assert.strictEqual(unsure.intent, "need_key");
+  assert.match(unsure.reply, /clave|engrane|Señor/);
 
   const chatty = {
     apiKey: "test",

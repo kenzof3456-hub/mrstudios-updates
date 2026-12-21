@@ -129,6 +129,47 @@ assert.match(systemPrompt(profile, memory, "es"), /Think, then act/);
   assert.strictEqual(chat.searched, false);
   assert.match(chat.reply, /Señor/);
 
+  const noKey = await handleTurn({
+    text: "ayer fui al cine y la película me dejó pensando",
+    history: [{ role: "user", content: "hola" }],
+    profile,
+    llm: { apiKey: "" },
+    memory,
+    craftDir,
+  });
+  assert.strictEqual(noKey.intent, "need_key");
+  assert.match(noKey.reply, /clave/i);
+  assert.match(noKey.reply, /engrane/i);
+  assert.doesNotMatch(noKey.reply, /Lo escucho|Eso que me cuenta/i);
+
+  let sawHistory = false;
+  const keyed = {
+    apiKey: "test",
+    chat: async ({ json, messages }) => {
+      if (json) throw new Error("chat should skip planner");
+      const blob = JSON.stringify(messages);
+      assert.match(blob, /cine/);
+      assert.match(blob, /pensando/);
+      sawHistory = true;
+      return "Esa película se quedó con usted, Señor. ¿Qué escena no se le va?";
+    },
+  };
+  const followed = await handleTurn({
+    text: "ayer fui al cine y la película me dejó pensando",
+    history: [
+      { role: "user", content: "hoy ando cansado" },
+      { role: "assistant", content: "Lo siento, Señor. ¿Qué le cansó?" },
+    ],
+    profile,
+    llm: keyed,
+    memory,
+    craftDir,
+  });
+  assert.strictEqual(sawHistory, true);
+  assert.strictEqual(followed.intent, "question");
+  assert.strictEqual(followed.llm, true);
+  assert.match(followed.reply, /película|Señor/i);
+
   console.log("brain llm ok");
 })().catch((e) => {
   console.error(e);

@@ -145,6 +145,15 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
     let heardVoice = false;
     let warnedSilent = false;
 
+    function bargeOpen() {
+      return Boolean(window.__jarvisBargeIn);
+    }
+
+    function earClosed() {
+      if (bargeOpen()) return false;
+      return Boolean(window.__jarvisMuteEar || paused);
+    }
+
     async function flush() {
       if (flushing) return;
       flushing = true;
@@ -153,8 +162,9 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
       chunks = [];
       quietMs = 0;
       voicedMs = 0;
+      const barging = bargeOpen();
       try {
-        if (window.__jarvisMuteEar || paused) return;
+        if (earClosed()) return;
         const merged = mergeFloat(take);
         if (merged.length < ctx.sampleRate * 0.18) return;
         const samples = resampleMono(merged, ctx.sampleRate, 16000);
@@ -162,14 +172,16 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
         const padded = new Float32Array(pad + samples.length + pad);
         padded.set(samples, pad);
         const blob = new Blob([encodeWav(padded, 16000)], { type: "audio/wav" });
-        setLive("transcribiendo…");
+        if (!barging) setLive("transcribiendo…");
         const heard = await transcribeWav(blob);
-        if (window.__jarvisMuteEar || paused) return;
+        if (earClosed()) return;
         if (heard && heard.ok && heard.text) {
-          setLive("Te oí: " + heard.text);
-          if (onPartial) onPartial(heard.text, true);
-          onFinal(heard.text, { low: Boolean(heard.low) });
-        } else {
+          if (!barging) {
+            setLive("Te oí: " + heard.text);
+            if (onPartial) onPartial(heard.text, true);
+          }
+          onFinal(heard.text, { low: Boolean(heard.low), barge: barging });
+        } else if (!barging) {
           setLive("");
           const why = (heard && heard.reason) || "empty";
           if (why === "no-audio") onError("sin-audio");
@@ -177,7 +189,7 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
           else onFinal("", { empty: true, unclear: true, reason: why });
         }
       } catch (err) {
-        onError((err && err.message) || "stt");
+        if (!barging) onError((err && err.message) || "stt");
       } finally {
         flushing = false;
       }
@@ -188,17 +200,18 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
       const input = ev.inputBuffer.getChannelData(0);
       const copy = new Float32Array(input.length);
       copy.set(input);
-      if (window.__jarvisMuteEar || paused) {
+      if (earClosed()) {
         speaking = false;
         chunks = [];
         quietMs = 0;
         voicedMs = 0;
         return;
       }
+      const barging = bargeOpen();
       const amp = rmsOf(copy);
       peak = Math.max(peak, amp);
       if (!speaking) noise = noise * 0.95 + amp * 0.05;
-      const threshold = Math.max(0.012, noise * 2.3);
+      const threshold = barging ? Math.max(0.03, noise * 3.4) : Math.max(0.012, noise * 2.3);
       const frameMs = (copy.length / ctx.sampleRate) * 1000;
       if (amp > threshold) {
         heardVoice = true;
@@ -207,13 +220,13 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
         if (!speaking && !flushing) {
           speaking = true;
           chunks = [];
-          setLive("te oigo…");
+          if (!barging) setLive("te oigo…");
         }
         if (speaking) chunks.push(copy);
       } else if (speaking) {
         chunks.push(copy);
         quietMs += frameMs;
-        if (quietMs > 900 && voicedMs > 160) flush();
+        if (quietMs > (barging ? 420 : 900) && voicedMs > 160) flush();
         if (voicedMs > 12000) flush();
       }
       if (!heardVoice && !warnedSilent && Date.now() - started > 5500 && peak < 0.01) {
@@ -244,7 +257,7 @@ function createListener({ onFinal, onPartial, onError, onStatus }) {
     else if (st.windowsSpanish) bits.push("Uso el reconocimiento de voz en español de Windows.");
     else bits.push("No encontré el oído local en español.");
     if (st.hasLlm) bits.push("Modelo avanzado conectado.");
-    else bits.push("Sin clave OpenAI: la charla sigue en local. Para el modelo avanzado, pegue la clave.");
+    else bits.push("Sin clave OpenAI. La conversación inteligente pide la clave en el panel del engrane. Sin ella no sigo la plática.");
     sayStatus(bits.join(" "));
     try {
       await captureLoop();

@@ -56,6 +56,8 @@ for (const [text, type] of cases) {
 }
 
 assert.strictEqual(detectIntent("hola cómo estás").type, "question");
+assert.strictEqual(detectIntent("y eso qué opinas").type, "question");
+assert.strictEqual(detectIntent("ayer vi una peli y eso me gustó").type, "question");
 assert.strictEqual(detectIntent("abre el bloc de notas").app.includes("bloc"), true);
 assert.strictEqual(detectIntent("dile a Pedro que llegué").to.toLowerCase().includes("pedro"), true);
 assert.match(detectIntent("manda un mensaje a mamá por WhatsApp que ya voy").body, /voy/i);

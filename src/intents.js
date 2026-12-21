@@ -191,9 +191,10 @@ function detectCore(raw) {
   }
 
   if (
-    /(esto|eso|en (la )?pantalla|esta captura|lo que (ves|estas viendo)|esta persona|quien es (este|esta|ese|esa)|who is (this|that)( person| man| woman)?|busca (esto|eso))/.test(
+    /^(que es (esto|eso)|quien es (este|esta|ese|esa|esto|eso)|who is (this|that)( person| man| woman)?|busca (esto|eso))\b/.test(
       t
-    )
+    ) ||
+    /(en (la )?pantalla|esta captura|lo que (ves|estas viendo)|esta persona)/.test(t)
   ) {
     return { type: "screen_ask", query: String(raw).trim() };
   }

@@ -2,8 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const { detectIntent, looksLikeHello, isJunkStt } = require("./intents");
 const { setPendingAction } = require("./agency");
-const { judgeTurn, looksLikeNonsense, chatFallback } = require("./route");
-const { localChat, looksLikeEcho } = require("./chat-local");
+const { judgeTurn, looksLikeNonsense } = require("./route");
+const { looksLikeEcho } = require("./chat-local");
 const { describeProfile, address } = require("./profile");
 const { formatNow } = require("./time");
 const { openApp, closeApp } = require("./windows-apps");
@@ -55,6 +55,11 @@ function systemPrompt(profile, memory, lang) {
     `Clock (for you, not a status dump): ${formatNow(localeFor("es"), "es").text}.`,
   ].join(" ");
 }
+
+const NEED_KEY =
+  "Señor, para conversar de verdad necesito la clave de OpenAI. Péguela en el panel del engrane. Sin esa clave no sigo la plática ni finjo que le entendí.";
+const MODEL_MISS =
+  "Señor, gpt-4o-mini no contestó. Dígamelo otra vez. Si la clave falta o falló, revísela en el panel del engrane.";
 
 function hasThinker(llm) {
   return Boolean(llm && (llm.apiKey || typeof llm.chat === "function"));
@@ -735,39 +740,63 @@ async function handleTurnBody({
 
   const q = intent.query || work;
   const useWeb = intent.need_web === true;
+  if (!useWeb && !hasThinker(llm)) {
+    return {
+      reply: NEED_KEY,
+      speak: NEED_KEY,
+      intent: "need_key",
+      searched: false,
+      llm: false,
+      language: lang,
+    };
+  }
   const results = useWeb ? await searchWeb(q) : [];
   const memBits = aside(memory, q, lang);
-  const fallback = useWeb
-    ? say(formatSearchAnswer(q, results, lang), memBits)
-    : say(memBits || localChat(q, history, address(profile)) || chatFallback(intent.chatKind || "chat", lang, address(profile), history, q));
+  const fallback = useWeb ? say(formatSearchAnswer(q, results, lang), memBits) : MODEL_MISS;
 
-  const llmText = await think(llm, {
+  const chatMessages = [
+    { role: "system", content: systemPrompt(profile, memory, lang) },
+    ...(history || []).slice(-20),
+    {
+      role: "user",
+      content:
+        `${address(profile)}: ${q}\n\n` +
+        (useWeb
+          ? `Web notes for you only (do not read them aloud as a dump):\n` + packWebForLlm(results)
+          : "Conversation turn. Understand what he just said. Continue the recent history like a natural chat. Share an opinion, joke, story, or follow-up when it fits. No web this turn. No canned one-liner. Never echo his words. Never say you do not follow him.") +
+        `\n\nReply ONLY in Spanish as a continuing chat with ${address(profile)}. Even if he wrote English, answer in Spanish. Warm, human, not a dump. No status list.` +
+        (useWeb
+          ? " Summarize in 2 to 4 short sentences: useful facts first, then at most 2 URLs. Do not paste raw page text."
+          : " A few short sentences, enough for a real back-and-forth, unless he asked for code."),
+    },
+  ];
+  let llmText = await think(llm, {
     timeout: 12000,
     temperature: useWeb ? 0.4 : 0.8,
-    messages: [
-      { role: "system", content: systemPrompt(profile, memory, lang) },
-      ...(history || []).slice(-20),
-      {
-        role: "user",
-        content:
-          `${address(profile)}: ${q}\n\n` +
-          (useWeb
-            ? `Web notes for you only (do not read them aloud as a dump):\n` + packWebForLlm(results)
-            : "Conversation turn. Understand what he just said. Continue the recent history like a natural chat. Share an opinion, joke, story, or follow-up when it fits. No web this turn. No canned one-liner. Never echo his words. Never say you do not follow him.") +
-          `\n\nReply ONLY in Spanish as a continuing chat with ${address(profile)}. Even if he wrote English, answer in Spanish. Warm, human, not a dump. No status list.` +
-          (useWeb
-            ? " Summarize in 2 to 4 short sentences: useful facts first, then at most 2 URLs. Do not paste raw page text."
-            : " A few short sentences, enough for a real back-and-forth, unless he asked for code."),
-      },
-    ],
+    messages: chatMessages,
   });
+  if (
+    !useWeb &&
+    llmText &&
+    (looksLikeEcho(llmText, q) || /no te sigo|no te entend[ií]|^\s*no,?\s*se[nñ]or/i.test(String(llmText)))
+  ) {
+    llmText = await think(llm, {
+      timeout: 12000,
+      temperature: 0.8,
+      messages: [
+        ...chatMessages,
+        {
+          role: "user",
+          content:
+            "Esa respuesta no sirve. Contéstale de verdad a lo que acaba de decir, en español, sin repetir sus palabras y sin decir que no le sigues.",
+        },
+      ],
+    });
+  }
 
   let rawReply = llmText || fallback;
-  if (!useWeb && looksLikeEcho(rawReply, q)) {
-    rawReply = localChat(q, history, address(profile));
-  }
-  if (!useWeb && /no te sigo|no te entend[ií]|^\s*no,?\s*se[nñ]or/i.test(String(rawReply || ""))) {
-    rawReply = localChat(q, history, address(profile));
+  if (!useWeb && (!llmText || looksLikeEcho(rawReply, q) || /no te sigo|no te entend[ií]|^\s*no,?\s*se[nñ]or/i.test(String(rawReply || "")))) {
+    rawReply = MODEL_MISS;
   }
   if (useWeb) {
     return {
@@ -795,4 +824,4 @@ function greeting(profile) {
   return bootLine("es", address(profile));
 }
 
-module.exports = { handleTurn, greeting, systemPrompt, hasThinker, think };
+module.exports = { handleTurn, greeting, systemPrompt, hasThinker, think, NEED_KEY, MODEL_MISS };

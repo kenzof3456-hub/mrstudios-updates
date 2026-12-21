@@ -6,9 +6,9 @@ Jarvis habla con **Señor** (Luis). Contesta **siempre en español**, aunque Se�
 
 ## Descargar
 
-Instalador de Windows (release `jarvis-1.0.6`):
+Instalador de Windows (release `jarvis-1.0.7`):
 
-https://github.com/kenzof3456-hub/mrstudios-updates/releases/download/jarvis-1.0.6/Jarvis-Setup-1.0.6.exe
+https://github.com/kenzof3456-hub/mrstudios-updates/releases/download/jarvis-1.0.7/Jarvis-Setup-1.0.7.exe
 
 No bajes el `.exe` desde la vista de archivos de git. Esa página es HTML y Windows lo marca como dañado.
 
@@ -92,7 +92,7 @@ npm install
 npm run dist:win
 ```
 
-El setup queda en `dist/Jarvis-Setup-1.0.6.exe`. Para publicarlo, súbelo como asset de un GitHub Release. No lo dejes en el árbol de git.
+El setup queda en `dist/Jarvis-Setup-1.0.7.exe`. Para publicarlo, súbelo como asset de un GitHub Release. No lo dejes en el árbol de git.
 
 ## Variables de entorno
 
